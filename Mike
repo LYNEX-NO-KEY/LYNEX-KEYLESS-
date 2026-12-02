@@ -1,0 +1,1 @@
+loadstring(game:HttpGet("https://raw.githubusercontent.com/imshrak/anti-vcb/refs/heads/main/main"))()
