@@ -1,0 +1,628 @@
+--[[
+    ═══ AUTO CANDY PRO v2 — لاعب تلقائي للحلوى المسمومة ═══
+    شغّله → اضغط تشغيل → يقعد لحالو + يأكل حلوى عشوائية
+    (ما بياكل حلوته المسمومة أبداً)
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local guiParent = (type(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+
+pcall(function()
+	for _, g in ipairs(guiParent:GetChildren()) do
+		local n = string.lower(g.Name or "")
+		if g:IsA("ScreenGui") and (string.find(n, "candy", 1, true) or string.find(n, "poison", 1, true)) then
+			g:Destroy()
+		end
+	end
+end)
+
+local alive = true
+local autoEnabled = false
+
+-- ═══════════════ الحالة ═══════════════
+local phase, turn, myIndex = nil, 0, 0
+local players = {}
+local myPicks = {}
+local actLog, resultLog = "—", ""
+local boardErr, loopErr = "", ""
+local lastSitTry, lastEatAt = 0, 0
+
+local function pickCount()
+	local n = 0
+	for _ in pairs(myPicks) do n = n + 1 end
+	return n
+end
+
+-- ═══════════════ كشف الطاولة (محسّن) ═══════════════
+local function getBoard()
+	local char = LocalPlayer and LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then boardErr = "ما في شخصية" return nil end
+	local best, bestD = nil, 100
+	local ok, err = pcall(function()
+		local map = workspace:FindFirstChild("Map")
+		local games = map and map:FindFirstChild("Games")
+		if not games then error("Map.Games ما انوجد") end
+		local holder
+		for _, ch in ipairs(games:GetChildren()) do
+			local ln = string.lower(ch.Name)
+			if string.find(ln, "poison", 1, true) and string.find(ln, "cand", 1, true) then
+				holder = ch
+				break
+			end
+		end
+		if not holder then error("Poison Candys Boards ما انوجد") end
+		for _, b in ipairs(holder:GetChildren()) do
+			local part = b:FindFirstChildWhichIsA("BasePart", true)
+			if part then
+				local d = (part.Position - hrp.Position).Magnitude
+				if d < bestD then best, bestD = b, d end
+			end
+		end
+		if not best then error("ما في أجزاء باللوحات") end
+	end)
+	if not ok then boardErr = tostring(err) end
+	if best then boardErr = "" end
+	return best
+end
+
+local function findCandys(b)
+	local function walk(inst)
+		for _, ch in ipairs(inst:GetChildren()) do
+			if string.lower(ch.Name) == "candys" then return ch end
+			local f = walk(ch)
+			if f then return f end
+		end
+		return nil
+	end
+	return walk(b)
+end
+
+local function candyClick(candys, n)
+	local c = candys:FindFirstChild("c_" .. tostring(n))
+	if not c then return nil end
+	return c:FindFirstChild("CandyClick") or c:FindFirstChildWhichIsA("ClickDetector")
+end
+
+local function clickCandy(n)
+	if type(fireclickdetector) ~= "function" then return false end
+	local b = getBoard()
+	if not b then return false end
+	local candys = findCandys(b)
+	if not candys then return false end
+	local cd = candyClick(candys, n)
+	if not cd then return false end
+	local ok = pcall(fireclickdetector, cd)
+	return ok
+end
+
+local function isSeated()
+	local char = LocalPlayer and LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return (hum and hum.Sit) and true or false
+end
+
+local function trySit()
+	local b = getBoard()
+	if not b then return false end
+	local char = LocalPlayer and LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return false end
+	local chairs
+	pcall(function()
+		for _, ch in ipairs(b:GetDescendants()) do
+			if ch:IsA("Seat") then
+				chairs = chairs or {}
+				chairs[#chairs + 1] = ch
+			end
+		end
+	end)
+	if not chairs then actLog = "⚠ ما لقيت كراسي" return false end
+	for _, seat in ipairs(chairs) do
+		if not seat.Occupant then
+			seat:Sit(hum)
+			actLog = "💺 قعدت"
+			return true
+		end
+	end
+	actLog = "⚠ الكراسي مشغولة"
+	return false
+end
+
+-- ═══════════════ اللعب: حلوى عشوائية! ═══════════════
+local function doPoison()
+	local n = math.random(1, 30)
+	if clickCandy(n) then
+		myPicks[n] = true
+		actLog = "💉 سمّي: #" .. tostring(n) .. " (لن أكلها)"
+		return true
+	end
+	actLog = "⚠ فشل اختيار السم"
+	return false
+end
+
+-- يأكل حلوى عشوائية (ما بياكل حلوته المسمومة)
+local function doEat()
+	local b = getBoard()
+	if not b then
+		actLog = "⚠ ما في طاولة حواليك"
+		return false
+	end
+	local candys = findCandys(b)
+	if not candys then
+		actLog = "⚠ ما لقيت الحلوى"
+		return false
+	end
+	local list = {}
+	for i = 1, 30 do
+		if not myPicks[i] and candyClick(candys, i) then list[#list + 1] = i end
+	end
+	if #list == 0 then -- احتياطي: أي حلوى
+		for i = 1, 30 do
+			if candyClick(candys, i) then list[#list + 1] = i end
+		end
+	end
+	if #list == 0 then
+		actLog = "⚠ ما بقي حلوى"
+		return false
+	end
+	local n = list[math.random(1, #list)]
+	if clickCandy(n) then
+		actLog = "🍬 أكلت حلوى #" .. tostring(n)
+		return true
+	end
+	actLog = "⚠ فشل الضغط"
+	return false
+end
+
+-- ═══════════════ الريموتات (بحث عام + إعادة محاولة) ═══════════════
+local updateRemote, endRemote
+local attached = false
+
+local function scanRemotes()
+	pcall(function()
+		for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+			if d:IsA("RemoteEvent") then
+				local n, ln = d.Name, string.lower(d.Name)
+				if string.find(ln, "candy", 1, true) then
+					if string.find(n, "UpdateGame", 1, true) then
+						updateRemote = d
+					elseif string.find(n, "EndGame", 1, true) then
+						endRemote = d
+					end
+				end
+			end
+		end
+	end)
+end
+
+local updateUI
+
+local function attach()
+	if attached or not updateRemote then return end
+	attached = true
+	updateRemote.OnClientEvent:Connect(function(data)
+		if not alive or type(data) ~= "table" then return end
+		phase = data.phase or phase
+		turn = data.currentTurn or 0
+		players = data.players or players
+		local picks = {}
+		if type(data.myPoisonChoices) == "table" then
+			for _, v in pairs(data.myPoisonChoices) do
+				if type(v) == "number" then picks[v] = true end
+			end
+		end
+		myPicks = picks
+		myIndex = 0
+		for i, p in ipairs(players) do
+			if type(p) == "table" and p.userId == LocalPlayer.UserId then
+				myIndex = i
+			end
+		end
+		if updateUI then updateUI() end
+	end)
+	if endRemote then
+		endRemote.OnClientEvent:Connect(function(data)
+			if not alive then return end
+			phase = "ended"
+			if type(data) == "table" and not data.cancelled then
+				local won = (data.winnerUserId == LocalPlayer.UserId)
+				resultLog = won and "🎉 ربحت! مبروك" or ("😅 خسرت — السم كان #" .. tostring(data.poisonedCandy or "?"))
+			else
+				resultLog = "🏁 انتهت الجولة"
+			end
+			if updateUI then updateUI() end
+		end)
+	end
+end
+
+scanRemotes()
+attach()
+
+-- ═══════════════ الواجهة ═══════════════
+local COL = {
+	bg      = Color3.fromRGB(18, 20, 30),
+	title   = Color3.fromRGB(26, 29, 42),
+	panel   = Color3.fromRGB(28, 32, 46),
+	panel2  = Color3.fromRGB(33, 38, 54),
+	stroke  = Color3.fromRGB(52, 58, 80),
+	text    = Color3.fromRGB(228, 231, 242),
+	muted   = Color3.fromRGB(148, 154, 175),
+	green   = Color3.fromRGB(72, 190, 115),
+	greenD  = Color3.fromRGB(46, 130, 80),
+	red     = Color3.fromRGB(226, 95, 95),
+	blue    = Color3.fromRGB(86, 150, 230),
+	gold    = Color3.fromRGB(235, 200, 105),
+}
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "AUTO_CANDY"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 998
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = guiParent
+screenGui.Destroying:Connect(function() alive = false end)
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 252, 0, 350)
+main.Position = UDim2.new(0, 12, 0, 12)
+main.BackgroundColor3 = COL.bg
+main.BorderSizePixel = 0
+main.Parent = screenGui
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 12) c.Parent = main
+	local s = Instance.new("UIStroke") s.Color = COL.stroke s.Thickness = 1.5 s.Parent = main
+end
+
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 32)
+titleBar.BackgroundColor3 = COL.title
+titleBar.BorderSizePixel = 0
+titleBar.ClipsDescendants = false
+titleBar.Parent = main
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 12) c.Parent = titleBar
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0, 1)
+	f.Position = UDim2.new(0, 0, 1, 0)
+	f.Size = UDim2.new(1, 0, 0, 12)
+	f.BackgroundColor3 = COL.title
+	f.BorderSizePixel = 0
+	f.Parent = titleBar
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.fromRGB(40, 46, 66), Color3.fromRGB(26, 29, 42))
+	g.Parent = titleBar
+end
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(0, 170, 1, 0)
+titleLabel.Position = UDim2.new(0, 10, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "🍬  AUTO CANDY PRO"
+titleLabel.TextColor3 = COL.text
+titleLabel.TextSize = 13
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = titleBar
+
+-- ضغط متعدد الأحداث (يضمن وصول اللمسة)
+local pressCount = 0
+local lastPress = {}
+local function press(btn, fn)
+	local function fire()
+		local now = os.clock()
+		if lastPress[btn] and (now - lastPress[btn]) < 0.2 then return end
+		lastPress[btn] = now
+		pressCount = pressCount + 1
+		pcall(fn)
+	end
+	btn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			fire()
+		end
+	end)
+	btn.Activated:Connect(fire)
+	btn.MouseButton1Click:Connect(fire)
+end
+
+local function makeBtn(parent, text, size, pos, bg, txtColor, textSize)
+	local btn = Instance.new("TextButton")
+	btn.Size = size
+	btn.Position = pos
+	btn.BackgroundColor3 = bg
+	btn.Text = text
+	btn.TextColor3 = txtColor or COL.text
+	btn.TextSize = textSize or 11
+	btn.Font = Enum.Font.GothamBold
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = true
+	btn.Active = true
+	btn.ZIndex = 20
+	btn.Parent = parent
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 8) c.Parent = btn
+	return btn
+end
+
+local arrowBtn = makeBtn(titleBar, "▼", UDim2.new(0, 28, 0, 24), UDim2.new(1, -34, 0, 4), COL.panel2, COL.muted, 10)
+
+-- الأزرار كلها داخل titleBar (مضمون استقبال اللمس)
+local autoBtn = makeBtn(titleBar, "▶  تشغيل اللعب التلقائي",
+	UDim2.new(0, 236, 0, 42), UDim2.new(0, 8, 0, 40), COL.panel2, COL.text, 13)
+do
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.fromRGB(42, 48, 68), Color3.fromRGB(32, 37, 54))
+	g.Parent = autoBtn
+end
+local autoStroke = Instance.new("UIStroke")
+autoStroke.Color = COL.stroke
+autoStroke.Thickness = 1.4
+autoStroke.Parent = autoBtn
+
+local sitBtn  = makeBtn(titleBar, "💺  اقعد بالطاولة", UDim2.new(0, 115, 0, 34), UDim2.new(0, 8, 0, 90), COL.panel2, COL.text, 11)
+local copyBtn = makeBtn(titleBar, "📋  نسخ", UDim2.new(0, 115, 0, 34), UDim2.new(0, 129, 0, 90), COL.panel2, COL.text, 11)
+
+local function makePanel(y, h)
+	local p = Instance.new("Frame")
+	p.Size = UDim2.new(0, 236, 0, h)
+	p.Position = UDim2.new(0, 8, 0, y)
+	p.BackgroundColor3 = COL.panel
+	p.BorderSizePixel = 0
+	p.Parent = main
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 8) c.Parent = p
+	local s = Instance.new("UIStroke") s.Color = COL.stroke s.Thickness = 1 s.Transparency = 0.5 s.Parent = p
+	return p
+end
+
+local function addLine(parent, x, y, w, h, size, color, text)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0, w, 0, h)
+	lbl.Position = UDim2.new(0, x, 0, y)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = text
+	lbl.TextColor3 = color
+	lbl.TextSize = size
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextWrapped = true
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextYAlignment = Enum.TextYAlignment.Center
+	lbl.Parent = parent
+	return lbl
+end
+
+local statusPanel = makePanel(132, 62)
+local phaseLabel = addLine(statusPanel, 10, 6, 216, 24, 11, COL.text, "المرحلة: —")
+local turnLabel  = addLine(statusPanel, 10, 32, 216, 24, 11, COL.muted, "الدور: —")
+
+local infoPanel = makePanel(200, 58)
+local pickLabel = addLine(infoPanel, 10, 5, 216, 22, 11, COL.red, "☠️ سمّي (لا تأكلها): —")
+local leftLabel = addLine(infoPanel, 10, 30, 216, 22, 11, COL.blue, "🍬 حلوى باقية: —")
+
+local actLabel    = addLine(main, 12, 264, 228, 20, 10, COL.muted, "آخر حركة: —")
+local resultLabel = addLine(main, 12, 284, 228, 36, 11, COL.gold, "")
+local debugLabel  = addLine(main, 12, 322, 228, 18, 9, COL.muted, "")
+
+-- ═══════════════ تحديث الواجهة ═══════════════
+local PHASE_AR = {
+	countdown = "⏳ العد التنازلي",
+	poisoning = "💉 اختيار الحلوى المسمومة",
+	playing   = "🍬 اللعب — اكل حلوى",
+	ended     = "🏁 انتهت الجولة",
+}
+
+function updateUI()
+	pcall(function()
+		phaseLabel.Text = "المرحلة: " .. (PHASE_AR[phase] or (not updateRemote and "⚠ بحث عن ريموت اللعبة..." or "بانتظار الجولة..."))
+		if phase == "playing" then
+			if myIndex > 0 and turn == myIndex then
+				turnLabel.Text = "الدور: ▶▶ دورك! العب هس"
+				turnLabel.TextColor3 = COL.green
+			else
+				local p = players[turn]
+				turnLabel.Text = "الدور: " .. ((type(p) == "table" and tostring(p.name or "?")) or "?") .. " — استنى"
+				turnLabel.TextColor3 = COL.muted
+			end
+		elseif phase == "poisoning" then
+			turnLabel.Text = "الدور: اختر حلوى مسمومة"
+			turnLabel.TextColor3 = COL.gold
+		else
+			turnLabel.Text = "الدور: —"
+			turnLabel.TextColor3 = COL.muted
+		end
+
+		local picks = {}
+		for n in pairs(myPicks) do picks[#picks + 1] = "#" .. tostring(n) end
+		table.sort(picks)
+		pickLabel.Text = "☠️ سمّي (لا تأكلها): " .. (#picks > 0 and table.concat(picks, " ") or "—")
+
+		local left = 0
+		pcall(function()
+			local b = getBoard()
+			if b then
+				local candys = findCandys(b)
+				if candys then
+					for i = 1, 30 do
+						if candyClick(candys, i) then left = left + 1 end
+					end
+				end
+			end
+		end)
+		leftLabel.Text = "🍬 حلوى باقية: " .. (left > 0 and tostring(left) or "—")
+
+		actLabel.Text = "آخر حركة: " .. actLog
+		resultLabel.Text = resultLog
+
+		-- استرجاع نصوص الأزرار دائماً
+		sitBtn.Text = "💺  اقعد بالطاولة"
+		if autoEnabled then
+			autoBtn.Text = "⏸  إيقاف اللعب التلقائي"
+			autoBtn.BackgroundColor3 = COL.greenD
+			autoStroke.Color = COL.green
+		else
+			autoBtn.Text = "▶  تشغيل اللعب التلقائي"
+			autoBtn.BackgroundColor3 = COL.panel2
+			autoStroke.Color = COL.stroke
+		end
+
+		local diag = "ريموت " .. (updateRemote and "✓" or "✗")
+			.. " · طاولة " .. (getBoard() and "✓" or "✗")
+			.. " · نقرات " .. tostring(pressCount)
+		if boardErr ~= "" then diag = diag .. " · " .. boardErr end
+		debugLabel.Text = diag
+	end)
+end
+
+-- ═══════════════ الأزرار ═══════════════
+press(autoBtn, function()
+	autoEnabled = not autoEnabled
+	lastEatAt = 0
+	if autoEnabled then
+		resultLog = "✅ شغّال — يقعد ويأكل حلوى عشوائية!"
+	else
+		resultLog = "⏸ تم الإيقاف"
+	end
+	updateUI()
+end)
+
+press(sitBtn, function()
+	if not getBoard() then
+		actLog = "⚠ اقرب لطاولة الحلوى أول"
+	else
+		trySit()
+	end
+	updateUI()
+end)
+
+local function copyText(txt)
+	if type(setclipboard) == "function" then pcall(setclipboard, txt) return true end
+	if type(toclipboard) == "function" then pcall(toclipboard, txt) return true end
+	return false
+end
+
+press(copyBtn, function()
+	local txt = table.concat({
+		"=== AUTO CANDY ===",
+		"المرحلة: " .. tostring(phase),
+		"السم: " .. actLog,
+		"النتيجة: " .. resultLog,
+		"تشخيص: " .. boardErr,
+	}, "\n")
+	copyBtn.Text = copyText(txt) and "✅ تم" or "❌"
+	task.delay(1, function() pcall(updateUI) end)
+end)
+
+local collapsed = false
+press(arrowBtn, function()
+	collapsed = not collapsed
+	for _, ch in ipairs(main:GetChildren()) do
+		if ch:IsA("GuiObject") and ch ~= titleBar then
+			ch.Visible = not collapsed
+		end
+	end
+	for _, b in ipairs({ autoBtn, sitBtn, copyBtn }) do
+		b.Visible = not collapsed
+	end
+	arrowBtn.Text = collapsed and "▲" or "▼"
+	main.Size = collapsed and UDim2.new(0, 252, 0, 34) or UDim2.new(0, 252, 0, 350)
+end)
+
+-- ═══════════════ سحب + حدود الشاشة ═══════════════
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = main
+
+local function clampMain()
+	local vp = screenGui.AbsoluteSize
+	if vp.X <= 0 or vp.Y <= 0 then return end
+	local s = math.max(0.5, math.min(1, (vp.Y - 24) / 350, (vp.X - 24) / 252))
+	uiScale.Scale = s
+	local w, h = 252 * s, main.Size.Y.Offset * s
+	main.Position = UDim2.new(
+		0, math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w)),
+		0, math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
+	)
+end
+
+local dragging, dragStart, startPos
+local function touchOnButton(pos)
+	for _, b in ipairs({ autoBtn, sitBtn, copyBtn, arrowBtn }) do
+		local p, sz = b.AbsolutePosition, b.AbsoluteSize
+		if pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y then
+			return true
+		end
+	end
+	return false
+end
+
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		if touchOnButton(input.Position) then return end
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+				clampMain()
+			end
+		end)
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		local vp = screenGui.AbsoluteSize
+		local w, h = 252 * uiScale.Scale, main.Size.Y.Offset * uiScale.Scale
+		main.Position = UDim2.new(
+			0, math.clamp(startPos.X.Offset + delta.X, 0, math.max(0, vp.X - w)),
+			0, math.clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, vp.Y - h))
+		)
+	end
+end)
+
+-- ═══════════════ الحلقة ═══════════════
+task.spawn(function()
+	while alive do
+		xpcall(function()
+			if not attached then
+				scanRemotes()
+				attach()
+			end
+			if autoEnabled then
+				-- قعدة تلقائية
+				if not isSeated() and (os.clock() - lastSitTry) > 4 then
+					lastSitTry = os.clock()
+					trySit()
+				end
+				-- يأكل حلوى عشوائية كل ~2.5 ثانية
+				if (os.clock() - lastEatAt) > 2.5 then
+					lastEatAt = os.clock()
+					if phase == "poisoning" then
+						if pickCount() == 0 then doPoison() end
+					else
+						doEat()
+					end
+				end
+			end
+			updateUI()
+		end, function(err)
+			loopErr = tostring(err)
+		end)
+		task.wait(0.7)
+	end
+end)
+
+clampMain()
+task.delay(0.5, clampMain)
+updateUI()
+
+pcall(function()
+	game:GetService("StarterGui"):SetCore("SendNotification", {
+		Title = "Auto Candy Pro",
+		Text = "جاهز — اضغط تشغيل اللعب التلقائي",
+		Duration = 4,
+	})
+end)
