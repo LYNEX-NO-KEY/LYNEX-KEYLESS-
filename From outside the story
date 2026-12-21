@@ -1,0 +1,1254 @@
+--[[
+    ═══ IMPOSTER REVEAL v2 — كشف الجاسوس بدون لعب ═══
+    لعبة "من برا سالفة" — يعرض: المرحلة، السؤال، المرشحين،
+    الأصوات، ومين الجاسوس فور ظهوره بالبيانات!
+    سلبي تماماً (يتفرّج بس) — شغّله واتفرّج!
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local guiParent = (type(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+
+pcall(function()
+	for _, g in ipairs(guiParent:GetChildren()) do
+		local n = string.lower(g.Name or "")
+		if g:IsA("ScreenGui") and (string.find(n, "imposter", 1, true)
+			or string.find(n, "reveal", 1, true)) then
+			g:Destroy()
+		end
+	end
+end)
+
+local alive = true
+local report = ""
+local rawCount = 0
+local knownPlayers = {} -- userId/اسم → {name, role, imposter, animal, alive, host, voted}
+
+-- حالة الجولة
+local phaseText = "—"
+local qNumber, qTotal = 0, 0
+local timeLeft = 0
+local votesInfo = "—"
+local questionText = ""
+local candidatesText = ""
+local isOutsider = nil
+local askerName, answererName = "", ""
+local wordText = ""
+local categoryText = ""
+local resultText = ""
+local outsiderName = ""
+local lastPhase = ""
+local categoryKeyText = ""
+
+local HINTS = {
+	animals = "💡 اسأل: بيطير/بيسبح؟ وين بيتعشش؟ لونه شو؟ ياكل شو؟",
+	anime = "💡 اسأل: شو قدرته؟ أي أنمي؟ بطل ولا شرير؟",
+	cars = "💡 اسأل: لونها؟ سبور ولا عائلية؟ أي ماركة؟",
+	cartoon = "💡 اسأل: ألوانه؟ صوته؟ مع مين بيطلع؟",
+	celebrities = "💡 اسأل: ممثل ولا مغنّي؟ أي دولة؟ أي عمل؟",
+	countries = "💡 اسأل: بحرها؟ لغتها؟ جوّها؟",
+	football = "💡 اسأل: مركزه؟ ناديه؟ أي دولة؟ رقمه؟",
+	fruits_and_vegetables = "💡 اسأل: لونها؟ حلوة ولا حامضة؟ وين بتكبر؟",
+	movies_series = "💡 اسأل: عربي ولا أجنبي؟ فيلم ولا مسلسل؟",
+	sports = "💡 اسأل: بلعبة شو؟ بأي ملعب؟ شو البطولة؟",
+}
+
+-- ═══════════════ قاعدة بيانات الكلمات + مساعد 20 سؤال ═══════════════
+local DB = {
+	animals = {
+		q = {
+			{ "pet", "هل الحيوان أليف/منزلي؟" },
+			{ "predator", "هل الحيوان مفترس؟" },
+			{ "flies", "هل بيطير؟" },
+			{ "swims", "هل بيسبح/بيعيش بالماء؟" },
+			{ "big", "هل هو كبير الحجم؟" },
+			{ "bird", "هل هو طائر؟" },
+			{ "insect", "هل هو حشرة/صغير جداً؟" },
+			{ "farm", "هل بيتربى بالمزرعة؟" },
+		},
+		w = {
+			{ "حصان", pet=1, predator=0, flies=0, swims=1, big=1, bird=0, insect=0, farm=1 },
+			{ "قرش", pet=0, predator=1, flies=0, swims=1, big=1, bird=0, insect=0, farm=0 },
+			{ "أسد", pet=0, predator=1, flies=0, swims=0, big=1, bird=0, insect=0, farm=0 },
+			{ "نمر", pet=0, predator=1, flies=0, swims=0, big=1, bird=0, insect=0, farm=0 },
+			{ "فيل", pet=0, predator=0, flies=0, swims=1, big=1, bird=0, insect=0, farm=0 },
+			{ "زرافة", pet=0, predator=0, flies=0, swims=0, big=1, bird=0, insect=0, farm=0 },
+			{ "قرد", pet=1, predator=0, flies=0, swims=0, big=0, bird=0, insect=0, farm=0 },
+			{ "كلب", pet=1, predator=1, flies=0, swims=0, big=0, bird=0, insect=0, farm=1 },
+			{ "قط", pet=1, predator=1, flies=0, swims=0, big=0, bird=0, insect=0, farm=1 },
+			{ "أرنب", pet=1, predator=0, flies=0, swims=0, big=0, bird=0, insect=0, farm=1 },
+			{ "دب", pet=0, predator=1, flies=0, swims=1, big=1, bird=0, insect=0, farm=0 },
+			{ "ذئب", pet=0, predator=1, flies=0, swims=0, big=1, bird=0, insect=0, farm=0 },
+			{ "ثعلب", pet=0, predator=1, flies=0, swims=0, big=0, bird=0, insect=0, farm=0 },
+			{ "غزال", pet=0, predator=0, flies=0, swims=0, big=0, bird=0, insect=0, farm=0 },
+			{ "جمل", pet=0, predator=0, flies=0, swims=0, big=1, bird=0, insect=0, farm=1 },
+			{ "بومة", pet=0, predator=1, flies=1, swims=0, big=0, bird=1, insect=0, farm=0 },
+			{ "نسر", pet=0, predator=1, flies=1, swims=0, big=0, bird=1, insect=0, farm=0 },
+			{ "دجاجة", pet=1, predator=0, flies=1, swims=0, big=0, bird=1, insect=0, farm=1 },
+			{ "بطة", pet=1, predator=0, flies=1, swims=1, big=0, bird=1, insect=0, farm=1 },
+			{ "سمكة", pet=0, predator=0, flies=0, swims=1, big=0, bird=0, insect=0, farm=0 },
+			{ "تمساح", pet=0, predator=1, flies=0, swims=1, big=1, bird=0, insect=0, farm=0 },
+			{ "أفعى", pet=0, predator=1, flies=0, swims=1, big=0, bird=0, insect=0, farm=0 },
+			{ "فراشة", pet=0, predator=0, flies=1, swims=0, big=0, bird=0, insect=1, farm=0 },
+			{ "نحلة", pet=0, predator=0, flies=1, swims=0, big=0, bird=0, insect=1, farm=0 },
+			{ "عنكبوت", pet=0, predator=1, flies=0, swims=0, big=0, bird=0, insect=1, farm=0 },
+			{ "خروف", pet=1, predator=0, flies=0, swims=0, big=0, bird=0, insect=0, farm=1 },
+			{ "بقرة", pet=1, predator=0, flies=0, swims=0, big=1, bird=0, insect=0, farm=1 },
+			{ "حمار", pet=1, predator=0, flies=0, swims=0, big=1, bird=0, insect=0, farm=1 },
+			{ "سنجاب", pet=1, predator=0, flies=0, swims=0, big=0, bird=0, insect=0, farm=0 },
+			{ "بطريق", pet=0, predator=0, flies=0, swims=1, big=0, bird=1, insect=0, farm=0 },
+		},
+	},
+	anime = {
+		q = {
+			{ "shounen", "هل هو أنمي شونن (قتال/مغامرات)؟" },
+			{ "powers", "فيه قدرات خارقة؟" },
+			{ "ninja", "عالم النينجا؟" },
+			{ "pirates", "عالم القراصنة/البحر؟" },
+			{ "mecha", "فيه روبوتات/ميكا؟" },
+			{ "dark", "القصة غامضة/مظلمة؟" },
+			{ "sports", "رياضة؟" },
+			{ "school", "الأحداث بمدرسة؟" },
+		},
+		w = {
+			{ "ناروتو", shounen=1, powers=1, ninja=1, pirates=0, mecha=0, dark=0, sports=0, school=1 },
+			{ "ون بيس", shounen=1, powers=1, ninja=0, pirates=1, mecha=0, dark=0, sports=0, school=0 },
+			{ "دراغون بول", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=0 },
+			{ "أتاك على تايتن", shounen=1, powers=0, ninja=0, pirates=0, mecha=0, dark=1, sports=0, school=1 },
+			{ "بليتش", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=1 },
+			{ "جوجوتسو كايسن", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=1, sports=0, school=1 },
+			{ "ون بنش مان", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=0 },
+			{ "ديث نوت", shounen=0, powers=1, ninja=0, pirates=0, mecha=0, dark=1, sports=0, school=1 },
+			{ "هنترxهنتر", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=0 },
+			{ "بوكو نو هيرو", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=1 },
+			{ "سيلور مون", shounen=0, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=1 },
+			{ "دورايمون", shounen=0, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=1 },
+			{ "المحقق كونان", shounen=0, powers=0, ninja=0, pirates=0, mecha=0, dark=1, sports=0, school=1 },
+			{ "فري تيل", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=0 },
+			{ "كود غياس", shounen=1, powers=1, ninja=0, pirates=0, mecha=1, dark=1, sports=0, school=1 },
+			{ "إيفانجيليون", shounen=0, powers=1, ninja=0, pirates=0, mecha=1, dark=1, sports=0, school=1 },
+			{ "بلاك كلوفر", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=0 },
+			{ "يوغي أوه", shounen=1, powers=1, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=1 },
+			{ "شين-تشان", shounen=0, powers=0, ninja=0, pirates=0, mecha=0, dark=0, sports=0, school=1 },
+		},
+	},
+	cars = {
+		q = {
+			{ "sport", "هل هي سيارة سبور؟" },
+			{ "german", "ألمانية؟" },
+			{ "japanese", "يابانية؟" },
+			{ "american", "أمريكية؟" },
+			{ "luxury", "فاخمة؟" },
+			{ "electric", "كهربائية؟" },
+			{ "suv", "دفع رباعي/جيب؟" },
+			{ "classic", "كلاسيك/قديمة؟" },
+		},
+		w = {
+			{ "مرسيدس", sport=0, german=1, japanese=0, american=0, luxury=1, electric=0, suv=1, classic=0 },
+			{ "بي إم دبليو", sport=1, german=1, japanese=0, american=0, luxury=1, electric=0, suv=0, classic=0 },
+			{ "أودي", sport=1, german=1, japanese=0, american=0, luxury=1, electric=0, suv=0, classic=0 },
+			{ "تويوتا", sport=0, german=0, japanese=1, american=0, luxury=0, electric=0, suv=1, classic=0 },
+			{ "هوندا", sport=1, german=0, japanese=1, american=0, luxury=0, electric=0, suv=0, classic=0 },
+			{ "نيسان", sport=0, german=0, japanese=1, american=0, luxury=0, electric=0, suv=1, classic=0 },
+			{ "شيفروليه", sport=1, german=0, japanese=0, american=1, luxury=0, electric=0, suv=1, classic=0 },
+			{ "فورد", sport=1, german=0, japanese=0, american=1, luxury=0, electric=0, suv=1, classic=1 },
+			{ "فيراري", sport=1, german=0, japanese=0, american=0, luxury=1, electric=0, suv=0, classic=0 },
+			{ "لامبورغيني", sport=1, german=0, japanese=0, american=0, luxury=1, electric=0, suv=0, classic=0 },
+			{ "بورش", sport=1, german=1, japanese=0, american=0, luxury=1, electric=0, suv=0, classic=0 },
+			{ "تسلا", sport=1, german=0, japanese=0, american=1, luxury=1, electric=1, suv=1, classic=0 },
+			{ "هيونداي", sport=0, german=0, japanese=1, american=0, luxury=0, electric=1, suv=1, classic=0 },
+			{ "كيا", sport=0, german=0, japanese=1, american=0, luxury=0, electric=0, suv=1, classic=0 },
+			{ "جيب", sport=0, german=0, japanese=0, american=1, luxury=0, electric=0, suv=1, classic=1 },
+			{ "رنج روفر", sport=0, german=0, japanese=0, american=0, luxury=1, electric=0, suv=1, classic=0 },
+			{ "فولكس فاغن", sport=0, german=1, japanese=0, american=0, luxury=0, electric=0, suv=0, classic=1 },
+			{ "مازدا", sport=1, german=0, japanese=1, american=0, luxury=0, electric=0, suv=0, classic=0 },
+		},
+	},
+	cartoon = {
+		q = {
+			{ "kids", "للأطفال؟" },
+			{ "arabic", "عربي الإنتاج؟" },
+			{ "old", "قديم (قبل 2000)؟" },
+			{ "comedy", "كوميدي؟" },
+			{ "anime_style", "ستايل الأنمي؟" },
+			{ "educational", "تعليمي؟" },
+		},
+		w = {
+			{ "سبونج بوب", kids=1, arabic=0, old=0, comedy=1, anime_style=0, educational=0 },
+			{ "توم وجيري", kids=1, arabic=0, old=1, comedy=1, anime_style=0, educational=0 },
+			{ "سكوبي دو", kids=1, arabic=0, old=1, comedy=1, anime_style=0, educational=0 },
+			{ "باباي", kids=1, arabic=0, old=1, comedy=1, anime_style=0, educational=0 },
+			{ "مغامرات سندباد", kids=1, arabic=1, old=1, comedy=0, anime_style=1, educational=0 },
+			{ "بساط الريح", kids=1, arabic=1, old=1, comedy=0, anime_style=0, educational=1 },
+			{ "سالي", kids=1, arabic=0, old=1, comedy=0, anime_style=1, educational=0 },
+			{ "الكابتن ماجد", kids=1, arabic=0, old=1, comedy=0, anime_style=1, educational=0 },
+			{ "الشجعان", kids=1, arabic=1, old=1, comedy=0, anime_style=1, educational=0 },
+		},
+	},
+	celebrities = {
+		q = {
+			{ "actor", "ممثل؟" },
+			{ "singer", "مغنّي؟" },
+			{ "athlete", "رياضي؟" },
+			{ "saudi", "سعودي؟" },
+			{ "egyptian", "مصري؟" },
+			{ "gulf", "خليجي؟" },
+			{ "female", "أنثى؟" },
+			{ "young", "شاب/صغير بالسن؟" },
+		},
+		w = {
+			{ "محمد عبده", actor=0, singer=1, athlete=0, saudi=1, egyptian=0, gulf=1, female=0, young=0 },
+			{ "راشد الماجد", actor=0, singer=1, athlete=0, saudi=1, egyptian=0, gulf=1, female=0, young=0 },
+			{ "ماجد عبد الله", actor=0, singer=1, athlete=0, saudi=1, egyptian=0, gulf=1, female=0, young=0 },
+			{ "عبدالمجيد عبدالله", actor=0, singer=1, athlete=0, saudi=1, egyptian=0, gulf=1, female=0, young=0 },
+			{ "عمرو دياب", actor=0, singer=1, athlete=0, saudi=0, egyptian=1, gulf=0, female=0, young=0 },
+			{ "تامر حسني", actor=1, singer=1, athlete=0, saudi=0, egyptian=1, gulf=0, female=0, young=1 },
+			{ "أحمد حلمي", actor=1, singer=0, athlete=0, saudi=0, egyptian=1, gulf=0, female=0, young=0 },
+			{ "محمد رمضان", actor=1, singer=1, athlete=0, saudi=0, egyptian=1, gulf=0, female=0, young=1 },
+			{ "أحمد السقا", actor=1, singer=0, athlete=0, saudi=0, egyptian=1, gulf=0, female=0, young=0 },
+			{ "أصالة", actor=0, singer=1, athlete=0, saudi=0, egyptian=0, gulf=1, female=1, young=0 },
+			{ "إليسا", actor=0, singer=1, athlete=0, saudi=0, egyptian=0, gulf=1, female=1, young=0 },
+			{ "نانسي عجرم", actor=0, singer=1, athlete=0, saudi=0, egyptian=0, gulf=1, female=1, young=1 },
+			{ "هيفاء وهبي", actor=0, singer=1, athlete=0, saudi=0, egyptian=0, gulf=1, female=1, young=0 },
+			{ "حسين الجسمي", actor=0, singer=1, athlete=0, saudi=0, egyptian=0, gulf=1, female=0, young=0 },
+			{ "ياسمين صبري", actor=1, singer=0, athlete=0, saudi=0, egyptian=1, gulf=0, female=1, young=1 },
+		},
+	},
+	countries = {
+		q = {
+			{ "gulf", "خليجية؟" },
+			{ "africa", "أفريقية؟" },
+			{ "european", "أوروبية؟" },
+			{ "asian", "آسيوية؟" },
+			{ "arab", "اللغة العربية؟" },
+			{ "cold", "جوها بارد؟" },
+			{ "island", "جزيرة؟" },
+			{ "big", "كبيرة المساحة؟" },
+		},
+		w = {
+			{ "السعودية", gulf=1, africa=0, european=0, asian=1, arab=1, cold=0, island=0, big=1 },
+			{ "الإمارات", gulf=1, africa=0, european=0, asian=1, arab=1, cold=0, island=0, big=0 },
+			{ "الكويت", gulf=1, africa=0, european=0, asian=1, arab=1, cold=0, island=0, big=0 },
+			{ "قطر", gulf=1, africa=0, european=0, asian=1, arab=1, cold=0, island=0, big=0 },
+			{ "البحرين", gulf=1, africa=0, european=0, asian=1, arab=1, cold=0, island=1, big=0 },
+			{ "عُمان", gulf=1, africa=0, european=0, asian=1, arab=1, cold=0, island=0, big=0 },
+			{ "مصر", gulf=0, africa=1, european=0, asian=1, arab=1, cold=0, island=0, big=1 },
+			{ "المغرب", gulf=0, africa=1, european=0, asian=0, arab=1, cold=0, island=0, big=0 },
+			{ "الأردن", gulf=0, africa=0, european=0, asian=1, arab=1, cold=0, island=0, big=0 },
+			{ "العراق", gulf=0, africa=0, european=0, asian=1, arab=1, cold=0, island=0, big=1 },
+			{ "تركيا", gulf=0, africa=0, european=1, asian=1, arab=0, cold=0, island=0, big=1 },
+			{ "فرنسا", gulf=0, africa=0, european=1, asian=0, arab=0, cold=0, island=0, big=1 },
+			{ "ألمانيا", gulf=0, africa=0, european=1, asian=0, arab=0, cold=1, island=0, big=1 },
+			{ "إيطاليا", gulf=0, africa=0, european=1, asian=0, arab=0, cold=0, island=0, big=1 },
+			{ "إسبانيا", gulf=0, africa=0, european=1, asian=0, arab=0, cold=0, island=0, big=1 },
+			{ "بريطانيا", gulf=0, africa=0, european=1, asian=0, arab=0, cold=1, island=1, big=1 },
+			{ "روسيا", gulf=0, africa=0, european=1, asian=1, arab=0, cold=1, island=0, big=1 },
+			{ "اليابان", gulf=0, africa=0, european=0, asian=1, arab=0, cold=0, island=1, big=1 },
+			{ "أمريكا", gulf=0, africa=0, european=0, asian=0, arab=0, cold=0, island=0, big=1 },
+			{ "الصين", gulf=0, africa=0, european=0, asian=1, arab=0, cold=0, island=0, big=1 },
+			{ "الهند", gulf=0, africa=0, european=0, asian=1, arab=0, cold=0, island=0, big=1 },
+			{ "البرازيل", gulf=0, africa=0, european=0, asian=0, arab=0, cold=0, island=0, big=1 },
+		},
+	},
+	football = {
+		q = {
+			{ "striker", "مهاجم؟" },
+			{ "goalkeeper", "حارس مرمى؟" },
+			{ "midfielder", "لاعب وسط؟" },
+			{ "saudi", "سعودي؟" },
+			{ "europe", "بيلعب بأوروبا؟" },
+			{ "retired", "معتزل؟" },
+			{ "legend", "أسطورة/من الجيل القديم؟" },
+			{ "current", "لاعب حالياً؟" },
+		},
+		w = {
+			{ "ميسي", striker=1, goalkeeper=0, midfielder=1, saudi=0, europe=0, retired=0, legend=1, current=1 },
+			{ "رونالدو", striker=1, goalkeeper=0, midfielder=0, saudi=0, europe=0, retired=0, legend=1, current=1 },
+			{ "مبابي", striker=1, goalkeeper=0, midfielder=0, saudi=0, europe=1, retired=0, legend=0, current=1 },
+			{ "هالاند", striker=1, goalkeeper=0, midfielder=0, saudi=0, europe=1, retired=0, legend=0, current=1 },
+			{ "نيمار", striker=1, goalkeeper=0, midfielder=1, saudi=0, europe=0, retired=0, legend=0, current=1 },
+			{ "محمد صلاح", striker=1, goalkeeper=0, midfielder=0, saudi=0, europe=1, retired=0, legend=0, current=1 },
+			{ "مارادونا", striker=1, goalkeeper=0, midfielder=1, saudi=0, europe=1, retired=1, legend=1, current=0 },
+			{ "بيليه", striker=1, goalkeeper=0, midfielder=0, saudi=0, europe=0, retired=1, legend=1, current=0 },
+			{ "زيدان", striker=0, goalkeeper=0, midfielder=1, saudi=0, europe=1, retired=1, legend=1, current=0 },
+			{ "رونالدينيو", striker=1, goalkeeper=0, midfielder=1, saudi=0, europe=1, retired=1, legend=1, current=0 },
+			{ "مودريتش", striker=0, goalkeeper=0, midfielder=1, saudi=0, europe=1, retired=0, legend=0, current=1 },
+			{ "دي بروين", striker=0, goalkeeper=0, midfielder=1, saudi=0, europe=1, retired=0, legend=0, current=1 },
+			{ "الدوسري", striker=1, goalkeeper=0, midfielder=1, saudi=1, europe=0, retired=0, legend=0, current=1 },
+			{ "السهلاوي", striker=1, goalkeeper=0, midfielder=0, saudi=1, europe=0, retired=0, legend=0, current=0 },
+			{ "العويران", striker=0, goalkeeper=0, midfielder=1, saudi=1, europe=0, retired=1, legend=1, current=0 },
+			{ "الجابر", striker=0, goalkeeper=0, midfielder=1, saudi=1, europe=0, retired=1, legend=1, current=0 },
+			{ "العويس", striker=0, goalkeeper=1, midfielder=0, saudi=1, europe=0, retired=0, legend=0, current=1 },
+		},
+	},
+	fruits_and_vegetables = {
+		q = {
+			{ "sweet", "طعمها حلو؟" },
+			{ "sour", "حامضة؟" },
+			{ "red", "لونها أحمر؟" },
+			{ "cold", "بتنبت بجو بارد؟" },
+			{ "raw", "تؤكل نيئة عادة؟" },
+			{ "veg", "خضار (مش فاكهة)؟" },
+			{ "orange", "لونها برتقالي؟" },
+			{ "many_seeds", "فيها بذور كثيرة؟" },
+		},
+		w = {
+			{ "تفاح", sweet=1, sour=1, red=1, cold=1, raw=1, veg=0, orange=0, many_seeds=0 },
+			{ "موز", sweet=1, sour=0, red=0, cold=0, raw=1, veg=0, orange=0, many_seeds=0 },
+			{ "برتقال", sweet=1, sour=1, red=0, cold=0, raw=1, veg=0, orange=1, many_seeds=1 },
+			{ "عنب", sweet=1, sour=1, red=1, cold=0, raw=1, veg=0, orange=0, many_seeds=1 },
+			{ "بطيخ", sweet=1, sour=0, red=1, cold=0, raw=1, veg=0, orange=0, many_seeds=1 },
+			{ "خوخ", sweet=1, sour=1, red=0, cold=0, raw=1, veg=0, orange=0, many_seeds=0 },
+			{ "مانجو", sweet=1, sour=1, red=0, cold=0, raw=1, veg=0, orange=1, many_seeds=0 },
+			{ "فراولة", sweet=1, sour=1, red=1, cold=1, raw=1, veg=0, orange=0, many_seeds=1 },
+			{ "رمان", sweet=1, sour=1, red=1, cold=0, raw=1, veg=0, orange=0, many_seeds=1 },
+			{ "تين", sweet=1, sour=1, red=0, cold=0, raw=1, veg=0, orange=0, many_seeds=1 },
+			{ "كرز", sweet=1, sour=0, red=1, cold=1, raw=1, veg=0, orange=0, many_seeds=0 },
+			{ "اناناس", sweet=1, sour=1, red=0, cold=0, raw=1, veg=0, orange=1, many_seeds=1 },
+			{ "جزر", sweet=1, sour=0, red=1, cold=1, raw=1, veg=1, orange=1, many_seeds=0 },
+			{ "طماطم", sweet=0, sour=1, red=1, cold=0, raw=1, veg=1, orange=0, many_seeds=1 },
+			{ "خيار", sweet=1, sour=0, red=0, cold=0, raw=1, veg=1, orange=0, many_seeds=1 },
+			{ "بصل", sweet=0, sour=1, red=0, cold=0, raw=1, veg=1, orange=1, many_seeds=1 },
+			{ "بطاطس", sweet=1, sour=0, red=0, cold=1, raw=1, veg=1, orange=1, many_seeds=0 },
+			{ "باذنجان", sweet=0, sour=1, red=0, cold=0, raw=1, veg=1, orange=0, many_seeds=1 },
+		},
+	},
+	movies_series = {
+		q = {
+			{ "arabic", "عربي؟" },
+			{ "foreign", "أجنبي؟" },
+			{ "animation", "أنميشن/كرتون؟" },
+			{ "action", "أكشن؟" },
+			{ "horror", "رعب؟" },
+			{ "comedy", "كوميدي؟" },
+			{ "series", "مسلسل (مش فيلم)؟" },
+			{ "classic", "قديم/كلاسيك؟" },
+		},
+		w = {
+			{ "تيتانيك", arabic=0, foreign=1, animation=0, action=0, horror=0, comedy=0, series=0, classic=1 },
+			{ "المنتقمون", arabic=0, foreign=1, animation=0, action=1, horror=0, comedy=0, series=0, classic=0 },
+			{ "الأسد الملك", arabic=0, foreign=1, animation=1, action=0, horror=0, comedy=0, series=0, classic=1 },
+			{ "هاري بوتر", arabic=0, foreign=1, animation=0, action=1, horror=0, comedy=0, series=0, classic=0 },
+			{ "الجوكر", arabic=0, foreign=1, animation=0, action=0, horror=1, comedy=0, series=0, classic=0 },
+			{ "المصفوفة", arabic=0, foreign=1, animation=0, action=1, horror=0, comedy=0, series=0, classic=1 },
+			{ "المومياء", arabic=1, foreign=0, animation=0, action=1, horror=0, comedy=1, series=0, classic=0 },
+			{ "النمر الأسود", arabic=0, foreign=1, animation=0, action=1, horror=0, comedy=0, series=0, classic=0 },
+			{ "فريندز", arabic=0, foreign=1, animation=0, action=0, horror=0, comedy=1, series=1, classic=1 },
+			{ "لعبة الحبار", arabic=0, foreign=1, animation=0, action=0, horror=1, comedy=0, series=1, classic=0 },
+			{ "بريكنغ باد", arabic=0, foreign=1, animation=0, action=0, horror=0, comedy=0, series=1, classic=0 },
+			{ "سبايدرمان", arabic=0, foreign=1, animation=1, action=1, horror=0, comedy=0, series=0, classic=0 },
+			{ "باتمان", arabic=0, foreign=1, animation=1, action=1, horror=0, comedy=0, series=0, classic=0 },
+			{ "حرب النجوم", arabic=0, foreign=1, animation=1, action=1, horror=0, comedy=0, series=0, classic=1 },
+			{ "إنسبشن", arabic=0, foreign=1, animation=0, action=1, horror=0, comedy=0, series=0, classic=0 },
+			{ "أفاتار", arabic=0, foreign=1, animation=1, action=1, horror=0, comedy=0, series=0, classic=0 },
+		},
+	},
+	sports = {
+		q = {
+			{ "team", "رياضة جماعية؟" },
+			{ "water", "بتلعب بماء؟" },
+			{ "ball", "فيها كرة؟" },
+			{ "olympic", "أولمبية؟" },
+			{ "winter", "شتوية/ثلج؟" },
+			{ "combat", "قتالية/فنون؟" },
+			{ "field", "على ملعب/ملعب مفتوح؟" },
+			{ "individual", "فردية (مش جماعية)؟" },
+		},
+		w = {
+			{ "كرة القدم", team=1, water=0, ball=1, olympic=1, winter=0, combat=0, field=1, individual=0 },
+			{ "كرة السلة", team=1, water=0, ball=1, olympic=1, winter=0, combat=0, field=0, individual=0 },
+			{ "كرة الطائرة", team=1, water=0, ball=1, olympic=1, winter=0, combat=0, field=1, individual=0 },
+			{ "التنس", team=0, water=0, ball=1, olympic=1, winter=0, combat=0, field=1, individual=1 },
+			{ "السباحة", team=0, water=1, ball=0, olympic=1, winter=0, combat=0, field=0, individual=1 },
+			{ "الجري", team=0, water=0, ball=0, olympic=1, winter=0, combat=0, field=1, individual=1 },
+			{ "الجودو", team=0, water=0, ball=0, olympic=1, winter=0, combat=1, field=0, individual=1 },
+			{ "الملاكمة", team=0, water=0, ball=0, olympic=1, winter=0, combat=1, field=0, individual=1 },
+			{ "الغولف", team=0, water=0, ball=1, olympic=1, winter=0, combat=0, field=1, individual=1 },
+			{ "التزلج", team=0, water=0, ball=0, olympic=1, winter=1, combat=0, field=0, individual=1 },
+			{ "الهوكي", team=1, water=0, ball=1, olympic=1, winter=1, combat=0, field=0, individual=0 },
+			{ "كرة اليد", team=1, water=0, ball=1, olympic=1, winter=0, combat=0, field=0, individual=0 },
+			{ "الفروسية", team=0, water=0, ball=0, olympic=1, winter=0, combat=0, field=1, individual=1 },
+			{ "الكاراتيه", team=0, water=0, ball=0, olympic=0, winter=0, combat=1, field=0, individual=1 },
+			{ "ركوب الدراجات", team=0, water=0, ball=0, olympic=1, winter=0, combat=0, field=1, individual=1 },
+		},
+	},
+}
+
+-- بنك الكلمات المكتشفة من اللعبة
+local wordBank = {}
+local assistCands, assistHistory = {}, {}
+local assistQ, assistDone = nil, nil
+local assistCat = ""
+
+local function assistReset(catKey)
+	assistCands, assistHistory = {}, {}
+	assistQ, assistDone = nil, nil
+	assistCat = catKey or ""
+	local cat = DB[assistCat]
+	if not cat then return end
+	for i = 1, #cat.w do assistCands[#assistCands + 1] = i end
+	-- أفضل سؤال: أقرب انقسام نص/نص
+	local best, bestScore = nil, -1
+	for qi = 1, #cat.q do
+		local key = cat.q[qi][1]
+		local ones = 0
+		for _, wi in ipairs(assistCands) do
+			if cat.w[wi][key] == 1 then ones = ones + 1 end
+		end
+		local score = math.min(ones, #assistCands - ones)
+		if score > bestScore then bestScore, best = score, qi end
+	end
+	assistQ = best
+end
+
+local function assistRebuild()
+	local cat = DB[assistCat]
+	if not cat then return end
+	assistCands = {}
+	for i = 1, #cat.w do assistCands[#assistCands + 1] = i end
+	for _, h in ipairs(assistHistory) do
+		local key = cat.q[h.q][1]
+		if h.v ~= nil then
+			local new = {}
+			for _, wi in ipairs(assistCands) do
+				local wv = cat.w[wi][key]
+				if (h.v == true and wv == 1) or (h.v == false and wv ~= 1) then
+					new[#new + 1] = wi
+				end
+			end
+			assistCands = new
+		end
+	end
+	assistDone = nil
+	if #assistCands == 1 then
+		assistDone = cat.w[assistCands[1]][1]
+	elseif #assistCands == 0 then
+		assistDone = "؟"
+	end
+	-- السؤال التالي
+	assistQ = nil
+	if #assistCands > 1 then
+		local best, bestScore = nil, -1
+		for qi = 1, #cat.q do
+			local answered = false
+			for _, h in ipairs(assistHistory) do
+				if h.q == qi then answered = true break end
+			end
+			if not answered then
+				local key = cat.q[qi][1]
+				local ones = 0
+				for _, wi in ipairs(assistCands) do
+					if cat.w[wi][key] == 1 then ones = ones + 1 end
+				end
+				local score = math.min(ones, #assistCands - ones)
+				if score > bestScore then bestScore, best = score, qi end
+			end
+		end
+		assistQ = best
+	end
+end
+
+local function assistAnswer(val)
+	if not assistQ then return end
+	assistHistory[#assistHistory + 1] = { q = assistQ, v = val }
+	assistRebuild()
+end
+
+local function assistUndo()
+	assistHistory[#assistHistory] = nil
+	assistRebuild()
+end
+
+local function append(s)
+	report = report .. s .. "\n"
+end
+
+local refresh
+
+local function log(s)
+	append(s)
+	if refresh then pcall(refresh) end
+end
+
+-- ═══════════════ تفكيك الجداول ═══════════════
+local function dumpTbl(t, depth, sb, n)
+	if depth > 5 then return end
+	for k, v in pairs(t) do
+		if n.count > 250 then return end
+		n.count = n.count + 1
+		local ks = tostring(k)
+		if type(v) == "table" then
+			sb[#sb + 1] = string.rep(" ", depth * 2) .. ks .. " = {"
+			dumpTbl(v, depth + 1, sb, n)
+			sb[#sb + 1] = string.rep(" ", depth * 2) .. "}"
+		else
+			sb[#sb + 1] = string.rep(" ", depth * 2) .. ks .. " = " .. tostring(v)
+		end
+	end
+end
+
+local function fmtArg(a)
+	if type(a) == "table" then
+		local sb = { "{" }
+		dumpTbl(a, 1, sb, { count = 0 })
+		sb[#sb + 1] = "}"
+		return table.concat(sb, "\n")
+	end
+	return tostring(a)
+end
+
+local function nameOfUid(uid)
+	for _, rec in pairs(knownPlayers) do
+		if rec.uid and tostring(rec.uid) == tostring(uid) then
+			return rec.name
+		end
+	end
+	return tostring(uid)
+end
+
+local function parseNode(node, depth)
+	if depth > 6 or type(node) ~= "table" then return end
+	pcall(function()
+		-- هل هو عنصر لاعب؟
+		local name = node.name or node.Name or node.username or node.playerName
+			or node.nick or node.displayName
+		local uid = node.userId or node.UserId or node.id or node.Id
+		if name or uid then
+			local key = tostring(uid or name)
+			local rec = knownPlayers[key] or {}
+			if name then rec.name = tostring(name) end
+			if uid then rec.uid = tostring(uid) end
+			if node.host ~= nil then rec.host = node.host end
+			if node.voted ~= nil then rec.voted = node.voted end
+			local role = node.role or node.Role or node.team or node.Team
+				or node.job or node.type or node.kind
+			if role ~= nil then rec.role = tostring(role) end
+			if node.isImposter ~= nil then rec.imposter = node.isImposter end
+			if node.isImpostor ~= nil then rec.imposter = node.isImpostor end
+			if node.imposter ~= nil then rec.imposter = node.imposter end
+			if node.isSpy ~= nil then rec.imposter = node.isSpy end
+			if node.spy ~= nil then rec.imposter = node.spy end
+			local animal = node.animal or node.Animal or node.disguise or node.Disguise
+				or node.pet or node.costume or node.character or node.avatar
+			if animal ~= nil then rec.animal = tostring(animal) end
+			if node.alive ~= nil then rec.alive = node.alive end
+			if node.dead ~= nil then rec.dead = node.dead end
+			knownPlayers[key] = rec
+		end
+
+		-- مفاتيح مهمة بأي مستوى
+		for k, v in pairs(node) do
+			if type(k) == "string" then
+				local lk = string.lower(k)
+				if type(v) ~= "table" then
+					local vs = tostring(v)
+					if string.find(lk, "phase", 1, true) or string.find(lk, "round", 1, true)
+						or string.find(lk, "stage", 1, true) then
+						phaseText = vs
+					elseif string.find(lk, "questionnumber", 1, true) then
+						qNumber = tonumber(v) or qNumber
+					elseif string.find(lk, "totalquestions", 1, true) then
+						qTotal = tonumber(v) or qTotal
+					elseif string.find(lk, "timeleft", 1, true) or lk == "time" then
+						timeLeft = tonumber(v) or timeLeft
+					elseif string.find(lk, "votesubmitted", 1, true) then
+						votesInfo = tostring(v)
+					elseif string.find(lk, "readysubmitted", 1, true) then
+						if phaseText == "waiting" or phaseText == "—" then
+							votesInfo = "جاهز " .. tostring(v)
+						end
+					elseif (string.find(lk, "question", 1, true) and type(v) == "string") then
+						questionText = vs
+					elseif lk == "isoutsider" then
+						isOutsider = (v == true)
+					elseif string.find(lk, "currentasker", 1, true) then
+						askerName = nameOfUid(v)
+					elseif string.find(lk, "currentanswerer", 1, true) then
+						answererName = nameOfUid(v)
+					elseif lk == "category" and type(v) == "string" then
+						categoryText = vs
+					elseif lk == "categorykey" and type(v) == "string" then
+						categoryKeyText = vs
+					elseif (string.find(lk, "word", 1, true) or string.find(lk, "secret", 1, true)
+						or string.find(lk, "thing", 1, true) or string.find(lk, "subject", 1, true))
+						and type(v) == "string" and v ~= "" then
+						wordText = vs
+						wordBank[vs] = true
+						log("🔑 كلمة سرية! " .. vs)
+					elseif string.find(lk, "imposter", 1, true) or string.find(lk, "spy", 1, true)
+						or string.find(lk, "liar", 1, true) or string.find(lk, "fake", 1, true)
+						or string.find(lk, "outsider", 1, true) then
+						log("🔑 " .. tostring(k) .. " = " .. vs)
+						-- معرف جاسوس؟ نعلّم اللاعب!
+						local num = tonumber(v)
+						if num then
+							outsiderName = nameOfUid(num)
+							for _, rec in pairs(knownPlayers) do
+								if rec.uid and tostring(rec.uid) == tostring(num) then
+									rec.imposter = true
+								end
+							end
+						elseif string.find(vs, "جاسوس", 1, true) then
+							-- قيمة نصية
+						end
+					end
+				end
+			end
+			if type(v) == "table" then
+				-- نتيجة اللعبة
+				if type(k) == "string" and string.lower(k) == "result" then
+					local r = tostring(v.winner or "?")
+					local why = tostring(v.reason or "")
+					resultText = r .. (why ~= "" and (" (" .. why .. ")") or "")
+				end
+				-- مصفوفة مرشحي السؤال
+				if type(k) == "string" and string.find(string.lower(k), "candidate", 1, true) then
+					local names = {}
+					for _, idv in ipairs(v) do
+						names[#names + 1] = nameOfUid(idv)
+					end
+					if #names > 0 then
+						candidatesText = table.concat(names, ", ")
+					end
+				end
+				parseNode(v, depth + 1)
+			end
+		end
+	end)
+end
+
+-- ═══════════════ الريموتات ═══════════════
+local stateRemote, actionRemote
+
+local function scanRemotes()
+	pcall(function()
+		for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+			if d:IsA("RemoteEvent") then
+				local ln = string.lower(d.Name)
+				if string.find(ln, "imposter", 1, true) or string.find(ln, "impostor", 1, true) then
+					if string.find(ln, "state", 1, true) then
+						stateRemote = d
+					elseif string.find(ln, "action", 1, true) then
+						actionRemote = d
+					end
+				end
+			end
+		end
+	end)
+end
+
+local updateUI
+
+local attached = false
+local function attach()
+	if attached then return end
+	if stateRemote then
+		attached = true
+		pcall(function()
+			stateRemote.OnClientEvent:Connect(function(...)
+				rawCount = rawCount + 1
+				local args = { ... }
+				-- جولة جديدة؟ → تصفير بيانات الجولة القديمة (كلمة/جاسوس/نتيجة)
+				pcall(function()
+					for _, a in ipairs(args) do
+						if type(a) == "table" and type(a.phase) == "string" then
+							if a.phase ~= lastPhase then
+								lastPhase = a.phase
+								if a.phase == "waiting" or a.phase == "countdown"
+									or a.phase == "category_selection" or a.phase == "reveal" then
+									wordText = ""
+									isOutsider = nil
+									resultText = ""
+									outsiderName = ""
+									questionText = ""
+									askerName, answererName = "", ""
+									candidatesText = ""
+									categoryText = ""
+									categoryKeyText = ""
+								end
+							end
+						end
+					end
+				end)
+				pcall(function()
+					local sb = {}
+					for i, a in ipairs(args) do
+						sb[#sb + 1] = "[" .. i .. "] = " .. fmtArg(a)
+					end
+					log("═══ State #" .. rawCount .. " ═══")
+					log(table.concat(sb, "\n"))
+				end)
+				for _, a in ipairs(args) do
+					if type(a) == "table" then
+						parseNode(a, 0)
+					end
+				end
+				if updateUI then updateUI() end
+			end)
+		end)
+		log("✅ مراقبة State مفعّلة")
+	end
+	if actionRemote then
+		pcall(function()
+			actionRemote.OnClientEvent:Connect(function(...)
+				local sb = {}
+				for i = 1, select("#", ...) do
+					sb[#sb + 1] = fmtArg((select(i, ...)))
+				end
+				log("⬅ Action ← " .. table.concat(sb, " "))
+				if updateUI then updateUI() end
+			end)
+		end)
+	end
+end
+
+-- كشف قوائم كلمات اللعبة (حيوانات/أنمي...) داخل الريبلِكيتيد
+local function scanWordLists()
+	pcall(function()
+		local found = 0
+		for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+			local ln = string.lower(d.Name)
+			if (string.find(ln, "word", 1, true) or string.find(ln, "categor", 1, true)
+				or string.find(ln, "animal", 1, true) or string.find(ln, "topic", 1, true)
+				or string.find(ln, "question", 1, true)) and not d:IsA("RemoteEvent") then
+				local kids = {}
+				for _, ch in ipairs(d:GetChildren()) do
+					kids[#kids + 1] = ch.Name
+				end
+				if #kids > 0 then
+					found = found + 1
+					log("📦 قائمة كلمات? " .. d:GetFullName() .. " = { " .. table.concat(kids, ", ") .. " }")
+				end
+			end
+			if found > 15 then break end
+		end
+		if found == 0 then
+			log("📦 قوائم الكلمات السرية بالسيرفر (بنجمعها من كلمات الجولات بالبنك 🏦)")
+		end
+	end)
+end
+
+scanWordLists()
+scanRemotes()
+attach()
+
+-- مراقبة ما ترسله اللعبة (سلبي)
+pcall(function()
+	if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+		local old
+		old = hookmetamethod(game, "__namecall", function(self, ...)
+			local method = getnamecallmethod()
+			if (method == "FireServer" or method == "InvokeServer") and actionRemote and self == actionRemote then
+				local sb = {}
+				for i = 1, select("#", ...) do
+					sb[#sb + 1] = fmtArg((select(i, ...)))
+				end
+				log("➡ Action → " .. table.concat(sb, " "))
+			end
+			return old(self, ...)
+		end)
+		log("✅ مراقبة Action مفعّلة")
+	end
+end)
+
+-- ═══════════════ الواجهة ═══════════════
+local COL = {
+	bg      = Color3.fromRGB(16, 18, 28),
+	title   = Color3.fromRGB(24, 27, 40),
+	panel   = Color3.fromRGB(26, 30, 44),
+	panel2  = Color3.fromRGB(34, 39, 56),
+	inner   = Color3.fromRGB(22, 25, 38),
+	stroke  = Color3.fromRGB(58, 64, 88),
+	text    = Color3.fromRGB(232, 235, 246),
+	muted   = Color3.fromRGB(150, 156, 178),
+	green   = Color3.fromRGB(72, 190, 115),
+	greenD  = Color3.fromRGB(42, 122, 74),
+	red     = Color3.fromRGB(226, 95, 95),
+	redD    = Color3.fromRGB(120, 55, 55),
+	blue    = Color3.fromRGB(86, 150, 230),
+	gold    = Color3.fromRGB(240, 192, 96),
+}
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "IMPOSTER_REVEAL"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 998
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = guiParent
+screenGui.Destroying:Connect(function() alive = false end)
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 360, 0, 688)
+main.Position = UDim2.new(0, 12, 0, 12)
+main.BackgroundColor3 = COL.bg
+main.BorderSizePixel = 0
+main.Parent = screenGui
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 16) c.Parent = main
+	local s = Instance.new("UIStroke") s.Color = COL.stroke s.Thickness = 1.5 s.Parent = main
+end
+
+-- ─── شريط العنوان ───
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 48)
+titleBar.BackgroundColor3 = COL.title
+titleBar.BorderSizePixel = 0
+titleBar.ClipsDescendants = false
+titleBar.Parent = main
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 16) c.Parent = titleBar
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0, 1)
+	f.Position = UDim2.new(0, 0, 1, 0)
+	f.Size = UDim2.new(1, 0, 0, 16)
+	f.BackgroundColor3 = COL.title
+	f.BorderSizePixel = 0
+	f.Parent = titleBar
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.fromRGB(36, 41, 62), Color3.fromRGB(24, 27, 40))
+	g.Parent = titleBar
+	local accent = Instance.new("Frame")
+	accent.AnchorPoint = Vector2.new(0, 1)
+	accent.Position = UDim2.new(0, 0, 1, 2)
+	accent.Size = UDim2.new(1, 0, 0, 2)
+	accent.BackgroundColor3 = COL.gold
+	accent.BorderSizePixel = 0
+	accent.Parent = titleBar
+end
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(0, 270, 1, 0)
+titleLabel.Position = UDim2.new(0, 16, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "🕵️  من برا سالفة"
+titleLabel.TextColor3 = COL.text
+titleLabel.TextSize = 16
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = titleBar
+
+local lastPress = {}
+local function press(btn, fn)
+	local function fire()
+		local now = os.clock()
+		if lastPress[btn] and (now - lastPress[btn]) < 0.2 then return end
+		lastPress[btn] = now
+		pcall(fn)
+	end
+	btn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			fire()
+		end
+	end)
+	btn.Activated:Connect(fire)
+	btn.MouseButton1Click:Connect(fire)
+end
+
+local function makeBtn(parent, text, size, pos, bg, txtColor, textSize)
+	local btn = Instance.new("TextButton")
+	btn.Size = size
+	btn.Position = pos
+	btn.BackgroundColor3 = bg
+	btn.Text = text
+	btn.TextColor3 = txtColor or COL.text
+	btn.TextSize = textSize or 12
+	btn.Font = Enum.Font.GothamBold
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = true
+	btn.Active = true
+	btn.ZIndex = 20
+	btn.Parent = parent
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 12) c.Parent = btn
+	return btn
+end
+
+local function gradBtn(btn, c1, c2)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(c1, c2)
+	g.Parent = btn
+end
+
+local arrowBtn = makeBtn(titleBar, "▼", UDim2.new(0, 36, 0, 32), UDim2.new(1, -48, 0, 8), COL.panel2, COL.muted, 12)
+
+-- ─── حبّة الدور (الأهم) ───
+local roleLine = Instance.new("TextLabel")
+roleLine.Size = UDim2.new(0, 336, 0, 48)
+roleLine.Position = UDim2.new(0, 12, 0, 62)
+roleLine.BackgroundColor3 = Color3.fromRGB(50, 44, 26)
+roleLine.Text = "⏳ بانتظار الجولة..."
+roleLine.TextColor3 = COL.gold
+roleLine.TextSize = 17
+roleLine.Font = Enum.Font.GothamBold
+roleLine.BorderSizePixel = 0
+roleLine.Parent = main
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 24) c.Parent = roleLine
+	local s = Instance.new("UIStroke") s.Color = COL.gold s.Thickness = 1.2 s.Transparency = 0.6 s.Parent = roleLine
+end
+
+-- ─── شريط المعلومات ───
+local infoBar = Instance.new("TextLabel")
+infoBar.Size = UDim2.new(0, 336, 0, 32)
+infoBar.Position = UDim2.new(0, 12, 0, 122)
+infoBar.BackgroundColor3 = COL.panel
+infoBar.Text = "المرحلة: —"
+infoBar.TextColor3 = COL.gold
+infoBar.TextSize = 13
+infoBar.Font = Enum.Font.GothamBold
+infoBar.BorderSizePixel = 0
+infoBar.Parent = main
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 16) c.Parent = infoBar
+end
+
+-- ─── الكلمة + مين يسأل مين ───
+local qLabel = Instance.new("TextLabel")
+qLabel.Size = UDim2.new(0, 336, 0, 52)
+qLabel.Position = UDim2.new(0, 12, 0, 166)
+qLabel.BackgroundColor3 = COL.panel
+qLabel.Text = "❓ بانتظار سؤال..."
+qLabel.TextColor3 = COL.text
+qLabel.TextSize = 13
+qLabel.Font = Enum.Font.Gotham
+qLabel.TextWrapped = true
+qLabel.BorderSizePixel = 0
+qLabel.Parent = main
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 14) c.Parent = qLabel
+end
+
+-- ─── بطاقة المساعد ───
+local assistPanel = Instance.new("Frame")
+assistPanel.Size = UDim2.new(0, 336, 0, 400)
+assistPanel.Position = UDim2.new(0, 12, 0, 232)
+assistPanel.BackgroundColor3 = COL.panel
+assistPanel.BorderSizePixel = 0
+assistPanel.Parent = main
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 16) c.Parent = assistPanel
+	local s = Instance.new("UIStroke") s.Color = COL.gold s.Thickness = 1.2 s.Transparency = 0.55 s.Parent = assistPanel
+end
+
+local assistTitle = Instance.new("TextLabel")
+assistTitle.Size = UDim2.new(0, 304, 0, 24)
+assistTitle.Position = UDim2.new(0, 16, 0, 10)
+assistTitle.BackgroundTransparency = 1
+assistTitle.Text = "🧠 مساعد الأسئلة — اسأل وجاوِب"
+assistTitle.TextColor3 = COL.gold
+assistTitle.TextSize = 13
+assistTitle.Font = Enum.Font.GothamBold
+assistTitle.TextXAlignment = Enum.TextXAlignment.Left
+assistTitle.Parent = assistPanel
+
+local assistQBox = Instance.new("TextLabel")
+assistQBox.Size = UDim2.new(0, 304, 0, 76)
+assistQBox.Position = UDim2.new(0, 16, 0, 42)
+assistQBox.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+assistQBox.Text = "🧠 اختر فئة وابدأ!"
+assistQBox.TextColor3 = COL.gold
+assistQBox.TextSize = 16
+assistQBox.Font = Enum.Font.GothamBold
+assistQBox.TextWrapped = true
+assistQBox.TextXAlignment = Enum.TextXAlignment.Center
+assistQBox.TextYAlignment = Enum.TextYAlignment.Center
+assistQBox.Parent = assistPanel
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 14) c.Parent = assistQBox
+	local s = Instance.new("UIStroke") s.Color = COL.stroke s.Thickness = 1 s.Transparency = 0.5 s.Parent = assistQBox
+end
+
+-- شريط التقدّم
+local progBg = Instance.new("Frame")
+progBg.Size = UDim2.new(0, 304, 0, 10)
+progBg.Position = UDim2.new(0, 16, 0, 128)
+progBg.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+progBg.BorderSizePixel = 0
+progBg.Parent = assistPanel
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 5) c.Parent = progBg
+end
+local progFill = Instance.new("Frame")
+progFill.Size = UDim2.new(0, 0, 1, 0)
+progFill.BackgroundColor3 = COL.gold
+progFill.BorderSizePixel = 0
+progFill.Parent = progBg
+do
+	local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 5) c.Parent = progFill
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.fromRGB(255, 200, 110), Color3.fromRGB(240, 160, 70))
+	g.Parent = progFill
+end
+
+-- ─── الأزرار الكبيرة ───
+local function bigBtn(text, x, y, w, h, bg1, bg2)
+	local btn = makeBtn(assistPanel, text, UDim2.new(0, w, 0, h), UDim2.new(0, x, 0, y), bg1 or COL.panel2, COL.text, 16)
+	btn:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 16)
+	if bg2 then gradBtn(btn, bg1, bg2) end
+	return btn
+end
+
+local yesBtn = bigBtn("✅ نعم", 16, 150, 150, 62, Color3.fromRGB(52, 130, 80), Color3.fromRGB(38, 100, 62))
+local noBtn  = bigBtn("❌ لا", 170, 150, 150, 62, Color3.fromRGB(140, 62, 62), Color3.fromRGB(105, 45, 45))
+local unkBtn = bigBtn("❓ ما بعرف", 16, 222, 150, 62, COL.panel2, Color3.fromRGB(28, 32, 48))
+local undoBtn = bigBtn("↩ رجوع", 170, 222, 150, 62, COL.panel2, Color3.fromRGB(28, 32, 48))
+local nextCatBtn = bigBtn("📂  تغيير الفئة", 16, 294, 304, 52, COL.panel2, Color3.fromRGB(28, 32, 48))
+nextCatBtn.TextSize = 15
+
+local assistOut = Instance.new("TextLabel")
+assistOut.Size = UDim2.new(0, 304, 0, 36)
+assistOut.Position = UDim2.new(0, 16, 0, 356)
+assistOut.BackgroundTransparency = 1
+assistOut.Text = "🐾 المرشحون: —"
+assistOut.TextColor3 = COL.muted
+assistOut.TextSize = 13
+assistOut.Font = Enum.Font.Gotham
+assistOut.TextWrapped = true
+assistOut.TextXAlignment = Enum.TextXAlignment.Center
+assistOut.TextYAlignment = Enum.TextYAlignment.Center
+assistOut.Parent = assistPanel
+
+-- ─── سطر الحالة ───
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(0, 336, 0, 28)
+statusLabel.Position = UDim2.new(0, 12, 0, 644)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = ""
+statusLabel.TextColor3 = COL.muted
+statusLabel.TextSize = 11
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextWrapped = true
+statusLabel.TextXAlignment = Enum.TextXAlignment.Center
+statusLabel.TextYAlignment = Enum.TextYAlignment.Center
+statusLabel.Parent = main
+
+function updateUI()
+	pcall(function()
+		-- الدور (الأهم!) — والنتيجة بتتغلب!
+		if outsiderName ~= "" then
+			roleLine.Text = "🕵️ الجاسوس كان: " .. outsiderName .. "!"
+			roleLine.TextColor3 = Color3.fromRGB(255, 210, 210)
+			roleLine.BackgroundColor3 = Color3.fromRGB(70, 28, 32)
+		elseif isOutsider == true then
+			roleLine.Text = "🕵️ أنت الجاسوس (الغريب)!"
+			roleLine.TextColor3 = Color3.fromRGB(255, 210, 210)
+			roleLine.BackgroundColor3 = Color3.fromRGB(70, 28, 32)
+		elseif isOutsider == false then
+			roleLine.Text = "✅ أنت بريء — عندك الكلمة"
+			roleLine.TextColor3 = Color3.fromRGB(190, 255, 210)
+			roleLine.BackgroundColor3 = Color3.fromRGB(26, 58, 38)
+		else
+			roleLine.Text = "⏳ بانتظار الجولة..."
+			roleLine.TextColor3 = COL.gold
+			roleLine.BackgroundColor3 = Color3.fromRGB(50, 44, 26)
+		end
+
+		-- شريط الحالة
+		local q = (qTotal > 0) and ("  |  ❓ " .. qNumber .. "/" .. qTotal) or ""
+		local t = (timeLeft > 0) and ("  |  ⏱ " .. math.floor(timeLeft)) or ""
+		local cat = categoryText ~= "" and ("  |  📂 " .. categoryText) or ""
+		infoBar.Text = "المرحلة: " .. phaseText .. q .. t .. cat
+
+		-- السؤال + من يسأل + الكلمة
+		local qt = questionText ~= "" and ("❓ " .. questionText) or "❓ بانتظار سؤال..."
+		if askerName ~= "" or answererName ~= "" then
+			qt = qt .. "\n🗣 " .. (askerName ~= "" and askerName or "?")
+				.. " ← " .. (answererName ~= "" and answererName or "?")
+		end
+		if wordText ~= "" then
+			qt = qt .. "\n🔑 الكلمة: " .. wordText
+		elseif candidatesText ~= "" then
+			qt = qt .. "\n👥 " .. candidatesText
+		end
+		qLabel.Text = qt
+
+		local res = ""
+		if outsiderName ~= "" then
+			res = "🕵️ الجاسوس: " .. outsiderName
+		end
+		if resultText ~= "" then
+			res = res .. (res ~= "" and "  |  " or "") .. "🏆 " .. resultText
+		end
+
+		local hint
+		if isOutsider == true then
+			hint = "😈 انت الغريب! جاوب بغموض واسأل عن تفاصيل دقيقة"
+		elseif isOutsider == false then
+			hint = HINTS[categoryKeyText] or "💡 اسأل أسئلة دقيقة وراقب مين ما بيعرف!"
+		end
+
+		local tail = "👁 " .. tostring(rawCount)
+		local bankN = 0
+		for _ in pairs(wordBank) do bankN = bankN + 1 end
+		tail = tail .. "  |  🏦 كلمات: " .. bankN
+
+		-- ═══ المساعد ═══
+		if categoryKeyText ~= assistCat then
+			assistReset(categoryKeyText)
+		end
+		local cat = DB[assistCat]
+		-- شريط التقدّم: كل ما يمتلي = أقرب للكلمة
+		pcall(function()
+			local total = cat and #cat.w or 1
+			local frac = (cat and #assistCands > 0) and (1 - (#assistCands - 1) / total) or 0
+			progFill.Size = UDim2.new(math.clamp(frac, 0, 1), 0, 1, 0)
+		end)
+		if not cat then
+			assistQBox.Text = "🧠 مساعد الأسئلة — الفئة: " .. (categoryText ~= "" and categoryText or "بانتظار...")
+			assistQBox.TextColor3 = COL.gold
+			assistQBox.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+			assistOut.Text = "🐾 بانتظار فئة اللعبة..."
+		elseif assistDone and assistDone ~= "؟" then
+			assistQBox.Text = "🔮 الكلمة: " .. assistDone .. "!"
+			assistQBox.TextColor3 = Color3.fromRGB(190, 255, 210)
+			assistQBox.BackgroundColor3 = Color3.fromRGB(26, 58, 38)
+			assistOut.Text = "✅ وصلناها! " .. #assistHistory .. " سؤال"
+		elseif assistDone == "؟" then
+			assistQBox.Text = "⚠ ما في تطابق — جرّب ↩ وعدّل إجابة"
+			assistQBox.TextColor3 = COL.red
+			assistQBox.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+			assistOut.Text = "🐾 المرشحون: 0"
+		elseif assistQ then
+			assistQBox.Text = "🗣 اسأل: " .. cat.q[assistQ][2]
+			assistQBox.TextColor3 = COL.text
+			assistQBox.BackgroundColor3 = Color3.fromRGB(22, 25, 38)
+			local names = {}
+			for i = 1, math.min(3, #assistCands) do
+				names[#names + 1] = cat.w[assistCands[i]][1]
+			end
+			assistOut.Text = "🐾 " .. #assistCands .. " مرشح: " .. table.concat(names, "، ")
+		else
+			assistQBox.Text = "❓ خلصت الأسئلة — اضغط ↩"
+			assistQBox.TextColor3 = COL.gold
+		end
+
+		if res ~= "" then
+			statusLabel.Text = res .. "\n" .. tail
+		elseif hint then
+			statusLabel.Text = hint .. "\n" .. tail
+		else
+			statusLabel.Text = tail
+		end
+	end)
+end
+refresh = updateUI
+
+-- ═══════════════ الأزرار ═══════════════
+-- ═══════════════ أزرار المساعد ═══════════════
+press(yesBtn, function()
+	assistAnswer(true)
+	updateUI()
+end)
+press(noBtn, function()
+	assistAnswer(false)
+	updateUI()
+end)
+press(unkBtn, function()
+	assistAnswer(nil)
+	updateUI()
+end)
+press(undoBtn, function()
+	assistUndo()
+	updateUI()
+end)
+local CAT_ORDER = { "animals", "anime", "cars", "cartoon", "celebrities", "countries", "football", "fruits_and_vegetables", "movies_series", "sports" }
+press(nextCatBtn, function()
+	local idx = 1
+	for i, k in ipairs(CAT_ORDER) do
+		if k == categoryKeyText then idx = i break end
+	end
+	categoryKeyText = CAT_ORDER[(idx % #CAT_ORDER) + 1]
+	categoryText = categoryKeyText
+	updateUI()
+end)
+
+local collapsed = false
+press(arrowBtn, function()
+	collapsed = not collapsed
+	for _, ch in ipairs(main:GetChildren()) do
+		if ch:IsA("GuiObject") and ch ~= titleBar then
+			ch.Visible = not collapsed
+		end
+	end
+	arrowBtn.Text = collapsed and "▲" or "▼"
+	main.Size = collapsed and UDim2.new(0, 360, 0, 52) or UDim2.new(0, 360, 0, 688)
+end)
+
+-- ═══════════════ سحب + حدود الشاشة ═══════════════
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = main
+
+local function clampMain()
+	local vp = screenGui.AbsoluteSize
+	if vp.X <= 0 or vp.Y <= 0 then return end
+	local s = math.max(0.5, math.min(1, (vp.Y - 24) / 688, (vp.X - 24) / 360))
+	uiScale.Scale = s
+	local w, h = 360 * s, main.Size.Y.Offset * s
+	main.Position = UDim2.new(
+		0, math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w)),
+		0, math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
+	)
+end
+
+local dragging, dragStart, startPos
+local function touchOnButton(pos)
+	for _, b in ipairs({ arrowBtn }) do
+		local p, sz = b.AbsolutePosition, b.AbsoluteSize
+		if pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y then
+			return true
+		end
+	end
+	return false
+end
+
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		if touchOnButton(input.Position) then return end
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+				clampMain()
+			end
+		end)
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		local vp = screenGui.AbsoluteSize
+		local w, h = 360 * uiScale.Scale, main.Size.Y.Offset * uiScale.Scale
+		main.Position = UDim2.new(
+			0, math.clamp(startPos.X.Offset + delta.X, 0, math.max(0, vp.X - w)),
+			0, math.clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, vp.Y - h))
+		)
+	end
+end)
+
+clampMain()
+task.delay(0.5, clampMain)
+updateUI()
+
+-- إعادة محاولة الاتصال كل ثواني
+task.spawn(function()
+	while alive do
+		if not attached then
+			scanRemotes()
+			attach()
+		end
+		task.wait(2)
+	end
+end)
+
+pcall(function()
+	game:GetService("StarterGui"):SetCore("SendNotification", {
+		Title = "Imposter Reveal v2",
+		Text = "جاهز — اتفرّج على الجولة وشوف الكشف!",
+		Duration = 4,
+	})
+end)
