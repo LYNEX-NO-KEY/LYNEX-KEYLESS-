@@ -1,0 +1,542 @@
+-- ═══════════════════════════════════════════════════════════════
+--  لوحة الحمل + الحضن + الرفع  (عربي • قابلة للتمرير)
+-- ═══════════════════════════════════════════════════════════════
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+
+local Events = game:GetService("ReplicatedStorage")
+    :WaitForChild("BetweenSides")
+    :WaitForChild("Remotes")
+    :WaitForChild("Events")
+
+local carryRemote = Events:WaitForChild("CarryingHandler")
+local hugRemote   = Events:WaitForChild("HuggingHandler")
+local grabRemote  = Events:WaitForChild("SuperhumanGrab")
+
+local CFG = {
+    carryInterval = 1.0,  carryDistance = math.huge,
+    hugInterval   = 1.0,  hugDistance   = math.huge,
+    grabInterval  = 1.0,  grabDistance  = math.huge,
+    MIN_INTERVAL  = 0.1,
+    MAX_INTERVAL  = 10,
+}
+
+local carryRunning, hugRunning, grabRunning = false, false, false
+local carryCount, hugCount, grabCount = 0, 0, 0
+
+-- تنظيف واجهة قديمة
+do
+    local pg = LP:WaitForChild("PlayerGui")
+    local old = pg:FindFirstChild("CarryHugPanel")
+    if old then old:Destroy() end
+end
+
+-- ── الواجهة ──
+local gui = Instance.new("ScreenGui")
+gui.Name = "CarryHugPanel"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = LP:WaitForChild("PlayerGui")
+
+-- زر الزاوية
+local cornerBtn = Instance.new("TextButton")
+cornerBtn.Size = UDim2.new(0, 40, 0, 40)
+cornerBtn.Position = UDim2.new(1, -50, 0, 50)
+cornerBtn.Text = "▲"
+cornerBtn.TextColor3 = Color3.fromRGB(255,255,255)
+cornerBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
+cornerBtn.Font = Enum.Font.GothamBold
+cornerBtn.TextSize = 16
+cornerBtn.BorderSizePixel = 0
+cornerBtn.Parent = gui
+local cbc = Instance.new("UICorner")
+cbc.CornerRadius = UDim.new(0, 8)
+cbc.Parent = cornerBtn
+local cbs = Instance.new("UIStroke")
+cbs.Color = Color3.fromRGB(255,255,255)
+cbs.Thickness = 1
+cbs.Parent = cornerBtn
+
+-- اللوحة الرئيسية (حجم ثابت صغير)
+local W, H = 200, 320
+
+local root = Instance.new("Frame")
+root.Size = UDim2.new(0, W, 0, H)
+root.Position = UDim2.new(0, 20, 0, 30)
+root.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+root.BorderSizePixel = 0
+root.Active = true
+root.Parent = gui
+local rc = Instance.new("UICorner")
+rc.CornerRadius = UDim.new(0, 10)
+rc.Parent = root
+local rs = Instance.new("UIStroke")
+rs.Color = Color3.fromRGB(60, 60, 80)
+rs.Thickness = 1
+rs.Parent = root
+
+-- شريط العنوان (للسحب)
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 26)
+top.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+top.BorderSizePixel = 0
+top.Active = true
+top.Parent = root
+local tc = Instance.new("UICorner")
+tc.CornerRadius = UDim.new(0, 10)
+tc.Parent = top
+local tf = Instance.new("Frame")
+tf.Size = UDim2.new(1, 0, 0, 8)
+tf.Position = UDim2.new(0, 0, 1, -8)
+tf.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+tf.BorderSizePixel = 0
+tf.Parent = top
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 1, 0)
+title.Position = UDim2.new(0, 8, 0, 0)
+title.Text = "حمل + حضن + رفع  ⋮⋮"
+title.TextColor3 = Color3.fromRGB(255,255,255)
+title.BackgroundTransparency = 1
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Font = Enum.Font.GothamBold
+title.TextSize = 11
+title.Parent = top
+
+-- ── ScrollingFrame (هنا كل المحتوى) ──
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, 0, 1, -26)
+scroll.Position = UDim2.new(0, 0, 0, 26)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 5
+scroll.ScrollBarImageColor3 = Color3.fromRGB(0, 120, 215)
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.ScrollBarImageTransparency = 0
+scroll.Parent = root
+
+-- قص الزوايا السفلية للـ scroll
+local scrollCorner = Instance.new("UICorner")
+scrollCorner.CornerRadius = UDim.new(0, 10)
+scrollCorner.Parent = scroll
+
+-- layout
+local layout = Instance.new("UIListLayout")
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Padding = UDim.new(0, 6)
+layout.Parent = scroll
+
+local pad = Instance.new("UIPadding")
+pad.PaddingLeft = UDim.new(0, 6)
+pad.PaddingRight = UDim.new(0, 6)
+pad.PaddingTop = UDim.new(0, 6)
+pad.PaddingBottom = UDim.new(0, 6)
+pad.Parent = scroll
+
+-- ── helpers (الآن داخل الـ scroll) ──
+local order = 0
+local function nextOrder() order = order + 1; return order end
+
+local function mkHeader(text, color)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -12, 0, 18)
+    l.Text = text
+    l.TextColor3 = color
+    l.BackgroundTransparency = 1
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 11
+    l.LayoutOrder = nextOrder()
+    l.Parent = scroll
+    return l
+end
+
+local function mkBtn(text, color)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -12, 0, 28)
+    b.Text = text
+    b.TextColor3 = Color3.fromRGB(255,255,255)
+    b.BackgroundColor3 = color
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.BorderSizePixel = 0
+    b.LayoutOrder = nextOrder()
+    b.Parent = scroll
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = b
+    return b
+end
+
+local function mkLabel(text, color, sz)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -12, 0, 14)
+    l.Text = text
+    l.TextColor3 = color
+    l.BackgroundTransparency = 1
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Font = Enum.Font.Gotham
+    l.TextSize = sz or 10
+    l.LayoutOrder = nextOrder()
+    l.Parent = scroll
+    return l
+end
+
+local function mkFieldRow(labelText, initialText, unitText, onCommit)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, -12, 0, 22)
+    row.BackgroundTransparency = 1
+    row.LayoutOrder = nextOrder()
+    row.Parent = scroll
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0, 66, 1, 0)
+    lbl.Position = UDim2.new(0, 0, 0, 0)
+    lbl.Text = labelText
+    lbl.TextColor3 = Color3.fromRGB(200,200,220)
+    lbl.BackgroundTransparency = 1
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 10
+    lbl.Parent = row
+
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(0, 60, 1, 0)
+    box.Position = UDim2.new(0, 68, 0, 0)
+    box.Text = initialText
+    box.TextColor3 = Color3.fromRGB(255,255,255)
+    box.BackgroundColor3 = Color3.fromRGB(45,45,55)
+    box.BorderSizePixel = 0
+    box.Font = Enum.Font.GothamBold
+    box.TextSize = 11
+    box.ClearTextOnFocus = false
+    box.Parent = row
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0, 5)
+    bc.Parent = box
+
+    local unit = Instance.new("TextLabel")
+    unit.Size = UDim2.new(0, 30, 1, 0)
+    unit.Position = UDim2.new(0, 132, 0, 0)
+    unit.Text = unitText
+    unit.TextColor3 = Color3.fromRGB(160,160,180)
+    unit.BackgroundTransparency = 1
+    unit.Font = Enum.Font.Gotham
+    unit.TextSize = 10
+    unit.Parent = row
+
+    box.FocusLost:Connect(function() onCommit(box) end)
+    return box, row
+end
+
+local function fmtSpeed(n) return string.format("%.1f", n) end
+local function parseSpeed(t, fb)
+    local n = tonumber(t)
+    if n then return math.clamp(n, CFG.MIN_INTERVAL, CFG.MAX_INTERVAL) end
+    return fb
+end
+local function fmtDist(d)
+    if d == math.huge or d >= 99999 then return "∞" end
+    return string.format("%.0f", d)
+end
+local function parseDist(t, fb)
+    t = t:gsub("%s", "")
+    if t == "" or t == "∞" or t == "0" then return math.huge end
+    local n = tonumber(t)
+    if n and n > 0 then return n end
+    return fb
+end
+
+-- forward declare
+local status
+
+-- ═══ قسم حمل ═══
+mkHeader("📦 حمل", Color3.fromRGB(0,200,255))
+local carryTestB = mkBtn("🧪  تجربة", Color3.fromRGB(0, 120, 215))
+local carryAutoB = mkBtn("⚡  تلقائي", Color3.fromRGB(150, 40, 40))
+mkFieldRow("السرعة:", fmtSpeed(CFG.carryInterval), "ث", function(box)
+    CFG.carryInterval = parseSpeed(box.Text, CFG.carryInterval)
+    box.Text = fmtSpeed(CFG.carryInterval)
+    if status then
+        status.Text = string.format("سرعة الحمل: %.1f ث", CFG.carryInterval)
+        status.TextColor3 = Color3.fromRGB(0,200,255)
+    end
+end)
+mkFieldRow("المسافة:", fmtDist(CFG.carryDistance), "st", function(box)
+    CFG.carryDistance = parseDist(box.Text, CFG.carryDistance)
+    box.Text = fmtDist(CFG.carryDistance)
+    if status then
+        status.Text = "مسافة الحمل: "..fmtDist(CFG.carryDistance)
+        status.TextColor3 = Color3.fromRGB(0,200,255)
+    end
+end)
+
+-- فاصل
+local function mkSpacer()
+    local s = Instance.new("Frame")
+    s.Size = UDim2.new(1, 0, 0, 4)
+    s.BackgroundTransparency = 1
+    s.LayoutOrder = nextOrder()
+    s.Parent = scroll
+end
+mkSpacer()
+
+-- ═══ قسم حضن ═══
+mkHeader("🤗 حضن", Color3.fromRGB(255,150,200))
+local hugTestB = mkBtn("🧪  تجربة", Color3.fromRGB(0, 120, 215))
+local hugAutoB = mkBtn("⚡  تلقائي", Color3.fromRGB(150, 40, 40))
+mkFieldRow("السرعة:", fmtSpeed(CFG.hugInterval), "ث", function(box)
+    CFG.hugInterval = parseSpeed(box.Text, CFG.hugInterval)
+    box.Text = fmtSpeed(CFG.hugInterval)
+    if status then
+        status.Text = string.format("سرعة الحضن: %.1f ث", CFG.hugInterval)
+        status.TextColor3 = Color3.fromRGB(255,150,200)
+    end
+end)
+mkFieldRow("المسافة:", fmtDist(CFG.hugDistance), "st", function(box)
+    CFG.hugDistance = parseDist(box.Text, CFG.hugDistance)
+    box.Text = fmtDist(CFG.hugDistance)
+    if status then
+        status.Text = "مسافة الحضن: "..fmtDist(CFG.hugDistance)
+        status.TextColor3 = Color3.fromRGB(255,150,200)
+    end
+end)
+mkSpacer()
+
+-- ═══ قسم رفع ═══
+mkHeader("🦸 رفع اللاعب", Color3.fromRGB(255,200,80))
+local grabTestB = mkBtn("🧪  تجربة", Color3.fromRGB(0, 120, 215))
+local grabAutoB = mkBtn("⚡  تلقائي", Color3.fromRGB(150, 40, 40))
+mkFieldRow("السرعة:", fmtSpeed(CFG.grabInterval), "ث", function(box)
+    CFG.grabInterval = parseSpeed(box.Text, CFG.grabInterval)
+    box.Text = fmtSpeed(CFG.grabInterval)
+    if status then
+        status.Text = string.format("سرعة الرفع: %.1f ث", CFG.grabInterval)
+        status.TextColor3 = Color3.fromRGB(255,200,80)
+    end
+end)
+mkFieldRow("المسافة:", fmtDist(CFG.grabDistance), "st", function(box)
+    CFG.grabDistance = parseDist(box.Text, CFG.grabDistance)
+    box.Text = fmtDist(CFG.grabDistance)
+    if status then
+        status.Text = "مسافة الرفع: "..fmtDist(CFG.grabDistance)
+        status.TextColor3 = Color3.fromRGB(255,200,80)
+    end
+end)
+mkSpacer()
+
+-- ═══ الحالة ═══
+status = mkLabel("الحالة: جاهز", Color3.fromRGB(180,180,200), 10)
+local targetL = mkLabel("الهدف: —", Color3.fromRGB(0,200,255), 10)
+local countL  = mkLabel("حمل: 0 | حضن: 0 | رفع: 0", Color3.fromRGB(160,160,180), 10)
+
+-- ── السحب ──
+local function makeDraggable(frame, handle)
+    local dragging, dragStart, startPos = false, nil, nil
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    game:GetService("UserInputService").InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - dragStart
+            frame.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + d.X,
+                startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+end
+makeDraggable(root, top)
+makeDraggable(cornerBtn, cornerBtn)
+
+-- زر الزاوية
+local panelVisible = true
+cornerBtn.MouseButton1Click:Connect(function()
+    panelVisible = not panelVisible
+    root.Visible = panelVisible
+    cornerBtn.Text = panelVisible and "▲" or "▼"
+end)
+
+-- اختيار الهدف
+local function pickTarget(maxDist)
+    maxDist = maxDist or math.huge
+    local myChar = LP.Character
+    if not myChar then return nil end
+    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+    local myPos = myRoot.Position
+
+    local best, bestDist = nil, maxDist
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LP then continue end
+        local char = plr.Character
+        if char then
+            local r2 = char:FindFirstChild("HumanoidRootPart")
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if r2 and hum and hum.Health > 0 then
+                local dist = (r2.Position - myPos).Magnitude
+                if dist < bestDist then
+                    bestDist = dist
+                    best = plr
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function noTargetMsg(d)
+    if d == math.huge then return "ما في لاعب" end
+    return string.format("ما في لاعب ضمن %.0f", d)
+end
+
+local function send(remote, silent, label, maxDist)
+    local target = pickTarget(maxDist)
+    if not target then
+        if not silent then
+            status.Text = noTargetMsg(maxDist)
+            status.TextColor3 = Color3.fromRGB(255,120,120)
+        end
+        return false
+    end
+    local ok = pcall(function() remote:FireServer("Request", target) end)
+    if ok then
+        targetL.Text = "الهدف: "..target.Name
+        if not silent then
+            status.Text = string.format("✓ %s أُرسل", label)
+            status.TextColor3 = Color3.fromRGB(0,220,120)
+        end
+        return true
+    else
+        if not silent then
+            status.Text = "✗ فشل الإرسال"
+            status.TextColor3 = Color3.fromRGB(255,80,80)
+        end
+        return false
+    end
+end
+
+local function updateCounts()
+    countL.Text = string.format("حمل: %d | حضن: %d | رفع: %d",
+        carryCount, hugCount, grabCount)
+end
+
+-- ═══ ربط الأزرار ═══
+carryTestB.MouseButton1Click:Connect(function()
+    if carryRunning then
+        status.Text = "أوقف حمل التلقائي أولاً"
+        status.TextColor3 = Color3.fromRGB(255,180,80)
+        return
+    end
+    send(carryRemote, false, "حمل", CFG.carryDistance)
+end)
+carryAutoB.MouseButton1Click:Connect(function()
+    if carryRunning then
+        carryRunning = false
+        carryAutoB.Text = "⚡  تلقائي"
+        carryAutoB.BackgroundColor3 = Color3.fromRGB(150, 40, 40)
+        status.Text = "حمل متوقف ("..carryCount..")"
+        status.TextColor3 = Color3.fromRGB(180,180,200)
+        return
+    end
+    carryRunning = true
+    carryCount = 0
+    carryAutoB.Text = "⏹  إيقاف"
+    carryAutoB.BackgroundColor3 = Color3.fromRGB(0, 150, 80)
+    status.Text = string.format("حمل يعمل (%.1f ث • %s)",
+        CFG.carryInterval, fmtDist(CFG.carryDistance))
+    status.TextColor3 = Color3.fromRGB(0,220,120)
+    task.spawn(function()
+        while carryRunning do
+            if send(carryRemote, true, "حمل", CFG.carryDistance) then
+                carryCount = carryCount + 1
+                updateCounts()
+            end
+            task.wait(CFG.carryInterval)
+        end
+    end)
+end)
+
+hugTestB.MouseButton1Click:Connect(function()
+    if hugRunning then
+        status.Text = "أوقف حضن التلقائي أولاً"
+        status.TextColor3 = Color3.fromRGB(255,180,80)
+        return
+    end
+    send(hugRemote, false, "حضن", CFG.hugDistance)
+end)
+hugAutoB.MouseButton1Click:Connect(function()
+    if hugRunning then
+        hugRunning = false
+        hugAutoB.Text = "⚡  تلقائي"
+        hugAutoB.BackgroundColor3 = Color3.fromRGB(150, 40, 40)
+        status.Text = "حضن متوقف ("..hugCount..")"
+        status.TextColor3 = Color3.fromRGB(180,180,200)
+        return
+    end
+    hugRunning = true
+    hugCount = 0
+    hugAutoB.Text = "⏹  إيقاف"
+    hugAutoB.BackgroundColor3 = Color3.fromRGB(0, 150, 80)
+    status.Text = string.format("حضن يعمل (%.1f ث • %s)",
+        CFG.hugInterval, fmtDist(CFG.hugDistance))
+    status.TextColor3 = Color3.fromRGB(0,220,120)
+    task.spawn(function()
+        while hugRunning do
+            if send(hugRemote, true, "حضن", CFG.hugDistance) then
+                hugCount = hugCount + 1
+                updateCounts()
+            end
+            task.wait(CFG.hugInterval)
+        end
+    end)
+end)
+
+grabTestB.MouseButton1Click:Connect(function()
+    if grabRunning then
+        status.Text = "أوقف الرفع التلقائي أولاً"
+        status.TextColor3 = Color3.fromRGB(255,180,80)
+        return
+    end
+    send(grabRemote, false, "رفع", CFG.grabDistance)
+end)
+grabAutoB.MouseButton1Click:Connect(function()
+    if grabRunning then
+        grabRunning = false
+        grabAutoB.Text = "⚡  تلقائي"
+        grabAutoB.BackgroundColor3 = Color3.fromRGB(150, 40, 40)
+        status.Text = "رفع متوقف ("..grabCount..")"
+        status.TextColor3 = Color3.fromRGB(180,180,200)
+        return
+    end
+    grabRunning = true
+    grabCount = 0
+    grabAutoB.Text = "⏹  إيقاف"
+    grabAutoB.BackgroundColor3 = Color3.fromRGB(0, 150, 80)
+    status.Text = string.format("رفع يعمل (%.1f ث • %s)",
+        CFG.grabInterval, fmtDist(CFG.grabDistance))
+    status.TextColor3 = Color3.fromRGB(0,220,120)
+    task.spawn(function()
+        while grabRunning do
+            if send(grabRemote, true, "رفع", CFG.grabDistance) then
+                grabCount = grabCount + 1
+                updateCounts()
+            end
+            task.wait(CFG.grabInterval)
+        end
+    end)
+end)
+
+print("[Panel] Loaded ✓ — اسحب داخل الواجهة للتمرير")
