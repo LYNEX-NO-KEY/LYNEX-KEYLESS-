@@ -1,0 +1,1097 @@
+--[[
+    Delta Executor - تعديلات على الهاتف (V39)
+    Arab Hangout / UGC (PlaceId 76272175611885)
+
+    تبويب 📖 ستوري: إرسال مرة واحدة، أو كل 3 ثواني تلقائياً.
+    تبويب 🖼️ الخلفية: تغيير خلفية الهاتف، وإضافة خلفيات جديدة.
+    تبويب 📸 سناب: إرسال مرة واحدة، أو كل 3 ثواني تلقائياً.
+    السناب يرسل للاعب المحدد داخل قائمة Send في اللعبة (أو أول لاعب إذا ما فيه تحديد).
+]]
+
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 10)
+
+local function Notify(title, text)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {Title = title, Text = tostring(text), Duration = 5})
+    end)
+end
+
+--// ================= اللوج =================
+local LogLines = {}
+local LogBox
+local function Log(text)
+    text = tostring(text)
+    table.insert(LogLines, text)
+    if #LogLines > 200 then table.remove(LogLines, 1) end
+    print("[PhoneMod] " .. text)
+end
+
+--// ================= الألوان =================
+local C = {
+    bg = Color3.fromRGB(18, 20, 28),
+    header = Color3.fromRGB(26, 29, 40),
+    panel = Color3.fromRGB(26, 29, 40),
+    card = Color3.fromRGB(34, 38, 52),
+    cardHi = Color3.fromRGB(44, 49, 66),
+    stroke = Color3.fromRGB(55, 62, 84),
+    text = Color3.fromRGB(240, 242, 248),
+    sub = Color3.fromRGB(150, 158, 182),
+    accent = Color3.fromRGB(255, 196, 60),
+    blue = Color3.fromRGB(70, 110, 220),
+    green = Color3.fromRGB(44, 170, 96),
+    red = Color3.fromRGB(214, 70, 70),
+}
+
+local function Corner(o, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 8)
+    c.Parent = o
+    return o
+end
+
+local function Stroke(o, color)
+    local s = Instance.new("UIStroke")
+    s.Color = color or C.stroke
+    s.Thickness = 1
+    s.Parent = o
+    return o
+end
+
+local function MakeLabel(parent, text, size, pos, color, font, tsize)
+    local l = Instance.new("TextLabel")
+    l.Size = size
+    l.Position = pos
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = color or C.text
+    l.Font = font or Enum.Font.GothamMedium
+    l.TextSize = tsize or 11
+    l.TextWrapped = true
+    l.TextXAlignment = Enum.TextXAlignment.Center
+    l.Parent = parent
+    return l
+end
+
+local function MakeBtn(parent, text, size, pos, color, tsize)
+    local b = Instance.new("TextButton")
+    b.Size = size
+    b.Position = pos
+    b.BackgroundColor3 = color
+    b.AutoButtonColor = true
+    b.Text = text
+    b.TextColor3 = C.text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = tsize or 11
+    b.Parent = parent
+    Corner(b, 8)
+    return b
+end
+
+--// ================= الواجهة =================
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "SnapStoryGui"
+Gui.ResetOnSpawn = false
+Gui.DisplayOrder = 50
+local placed = false
+local parents = {}
+if gethui then table.insert(parents, function() return gethui() end) end
+table.insert(parents, function() return game:GetService("CoreGui") end)
+table.insert(parents, function() return PlayerGui end)
+for _, getP in ipairs(parents) do
+    local ok, p = pcall(getP)
+    if ok and p then
+        local ok2 = pcall(function()
+            local o = p:FindFirstChild("SnapStoryGui")
+            if o then o:Destroy() end
+            Gui.Parent = p
+        end)
+        if ok2 and Gui.Parent then placed = true break end
+    end
+end
+if not placed then Notify("Snap & Story", "ما قدرت أعرض الواجهة") end
+
+local WIDTH, HEIGHT = 236, 330
+local Panel = Instance.new("Frame")
+Panel.Size = UDim2.new(0, WIDTH, 0, HEIGHT)
+Panel.Position = UDim2.new(0, 10, 0, 60)
+Panel.BackgroundColor3 = C.bg
+Panel.BorderSizePixel = 0
+Panel.Active = true
+Panel.Parent = Gui
+Corner(Panel, 12)
+Stroke(Panel)
+
+-- الهيدر (اسحبه)
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 34)
+Header.BackgroundColor3 = C.header
+Header.BorderSizePixel = 0
+Header.Parent = Panel
+Corner(Header, 12)
+local HeaderFix = Instance.new("Frame")
+HeaderFix.Size = UDim2.new(1, 0, 0, 12)
+HeaderFix.Position = UDim2.new(0, 0, 1, -12)
+HeaderFix.BackgroundColor3 = C.header
+HeaderFix.BorderSizePixel = 0
+HeaderFix.Parent = Header
+
+local HeadTitle = MakeLabel(Header, "⚙️ تعديلات على الهاتف", UDim2.new(1, -70, 1, 0), UDim2.new(0, 10, 0, 0), C.text, Enum.Font.GothamBold, 12)
+HeadTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local MinBtn = MakeBtn(Header, "—", UDim2.new(0, 24, 0, 20), UDim2.new(1, -56, 0.5, -10), C.card, 12)
+local XBtn = MakeBtn(Header, "✕", UDim2.new(0, 24, 0, 20), UDim2.new(1, -28, 0.5, -10), C.red, 11)
+
+do
+    local dragging, startPos, startFrame
+    Header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            startPos = input.Position
+            startFrame = Panel.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local d = input.Position - startPos
+            Panel.Position = UDim2.new(startFrame.X.Scale, startFrame.X.Offset + d.X, startFrame.Y.Scale, startFrame.Y.Offset + d.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+end
+
+-- الشريط الجانبي للتبويبات
+local SideBar = Instance.new("Frame")
+SideBar.Size = UDim2.new(0, 56, 0, 280)
+SideBar.Position = UDim2.new(0, 8, 0, 42)
+SideBar.BackgroundColor3 = C.panel
+SideBar.BorderSizePixel = 0
+SideBar.Parent = Panel
+Corner(SideBar, 10)
+
+local TabStory = MakeBtn(SideBar, "📖\nستوري", UDim2.new(1, -8, 0, 52), UDim2.new(0, 4, 0, 6), C.card, 10)
+local TabSnap = MakeBtn(SideBar, "📸\nسناب", UDim2.new(1, -8, 0, 52), UDim2.new(0, 4, 0, 64), C.card, 10)
+local TabBg = MakeBtn(SideBar, "🖼️\nالخلفية", UDim2.new(1, -8, 0, 52), UDim2.new(0, 4, 0, 122), C.card, 10)
+
+-- منطقة المحتوى
+local Content = Instance.new("Frame")
+Content.Size = UDim2.new(1, -78, 0, 280)
+Content.Position = UDim2.new(0, 72, 0, 42)
+Content.BackgroundTransparency = 1
+Content.Parent = Panel
+
+local function Card(parent, pos, size)
+    local f = Instance.new("Frame")
+    f.Size = size
+    f.Position = pos
+    f.BackgroundColor3 = C.card
+    f.BorderSizePixel = 0
+    f.Parent = parent
+    Corner(f, 10)
+    return f
+end
+
+-- صفحة الستوري
+local StoryPage = Instance.new("Frame")
+StoryPage.Size = UDim2.new(1, 0, 1, 0)
+StoryPage.BackgroundTransparency = 1
+StoryPage.Parent = Content
+
+local StoryCard = Card(StoryPage, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 30))
+MakeLabel(StoryCard, "إرسال ستوري", UDim2.new(1, -8, 1, 0), UDim2.new(0, 4, 0, 0), C.accent, Enum.Font.GothamBold, 11)
+local StoryOnceBtn = MakeBtn(StoryPage, "▶  مرة واحدة", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 38), C.blue, 11)
+local AutoBtn = MakeBtn(StoryPage, "🔁  كل 3 ثواني", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 78), C.green, 11)
+local StoryStatusCard = Card(StoryPage, UDim2.new(0, 0, 0, 120), UDim2.new(1, 0, 0, 50))
+local StoryStatus = MakeLabel(StoryStatusCard, "جاهز", UDim2.new(1, -10, 1, -6), UDim2.new(0, 5, 0, 3), C.sub, Enum.Font.Gotham, 10)
+
+-- صفحة السناب
+local SnapPage = Instance.new("Frame")
+SnapPage.Size = UDim2.new(1, 0, 1, 0)
+SnapPage.BackgroundTransparency = 1
+SnapPage.Visible = false
+SnapPage.Parent = Content
+
+local SnapCard = Card(SnapPage, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 30))
+MakeLabel(SnapCard, "إرسال سناب", UDim2.new(1, -8, 1, 0), UDim2.new(0, 4, 0, 0), C.accent, Enum.Font.GothamBold, 11)
+local SnapOnceBtn = MakeBtn(SnapPage, "▶  مرة واحدة", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 38), C.blue, 11)
+local SnapAutoBtn = MakeBtn(SnapPage, "🔁  كل 3 ثواني", UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 0, 78), C.green, 11)
+local SnapStatusCard = Card(SnapPage, UDim2.new(0, 0, 0, 120), UDim2.new(1, 0, 0, 50))
+local SnapStatus = MakeLabel(SnapStatusCard, "اختار لاعب بقائمة Send أو خليها فاضية", UDim2.new(1, -10, 1, -6), UDim2.new(0, 5, 0, 3), C.sub, Enum.Font.Gotham, 10)
+
+-- صفحة الخلفية
+local BgPage = Instance.new("Frame")
+BgPage.Size = UDim2.new(1, 0, 1, 0)
+BgPage.BackgroundTransparency = 1
+BgPage.Visible = false
+BgPage.Parent = Content
+
+local BgCard = Card(BgPage, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 30))
+MakeLabel(BgCard, "خلفية الهاتف", UDim2.new(1, -8, 1, 0), UDim2.new(0, 4, 0, 0), C.accent, Enum.Font.GothamBold, 11)
+
+local IdBox = Instance.new("TextBox")
+IdBox.Size = UDim2.new(1, 0, 0, 30)
+IdBox.Position = UDim2.new(0, 0, 0, 36)
+IdBox.BackgroundColor3 = C.cardHi
+IdBox.TextColor3 = C.text
+IdBox.PlaceholderColor3 = C.sub
+IdBox.PlaceholderText = "رقم الصورة (rbxassetid)"
+IdBox.Text = ""
+IdBox.Font = Enum.Font.Gotham
+IdBox.TextSize = 10
+IdBox.ClearTextOnFocus = false
+IdBox.Parent = BgPage
+Corner(IdBox, 8)
+
+local AddBgBtn = MakeBtn(BgPage, "➕  أضف الخلفية", UDim2.new(0.5, -3, 0, 28), UDim2.new(0, 0, 0, 72), C.green, 10)
+local ResetBgBtn = MakeBtn(BgPage, "↩️  الأصلية", UDim2.new(0.5, -3, 0, 28), UDim2.new(0.5, 3, 0, 72), C.cardHi, 10)
+
+local BgListFrame = Instance.new("ScrollingFrame")
+BgListFrame.Size = UDim2.new(1, 0, 0, 120)
+BgListFrame.Position = UDim2.new(0, 0, 0, 108)
+BgListFrame.BackgroundColor3 = C.card
+BgListFrame.BorderSizePixel = 0
+BgListFrame.ScrollBarThickness = 3
+BgListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+BgListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+BgListFrame.Parent = BgPage
+Corner(BgListFrame, 10)
+local BgListLayout = Instance.new("UIListLayout")
+BgListLayout.Padding = UDim.new(0, 4)
+BgListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+BgListLayout.Parent = BgListFrame
+local BgListPad = Instance.new("UIPadding")
+BgListPad.PaddingTop = UDim.new(0, 4)
+BgListPad.PaddingLeft = UDim.new(0, 4)
+BgListPad.PaddingRight = UDim.new(0, 4)
+BgListPad.Parent = BgListFrame
+
+local BgStatusCard = Card(BgPage, UDim2.new(0, 0, 0, 236), UDim2.new(1, 0, 0, 40))
+local BgStatus = MakeLabel(BgStatusCard, "اختار خلفية من القائمة أو أضف رقم صورة", UDim2.new(1, -10, 1, -6), UDim2.new(0, 5, 0, 3), C.sub, Enum.Font.Gotham, 10)
+
+--// ================= أدوات الضغط (نفس المنطق المجرّب) =================
+--// ================= أدوات الضغط (نفس المنطق المجرّب) =================
+--// ================= أدوات الضغط =================
+local function PressButton(btn)
+    if not btn then return false end
+    local fired = false
+    if btn:IsA("GuiButton") then
+        if firesignal then
+            for _, sigName in ipairs({"MouseButton1Down", "MouseButton1Up", "Activated", "MouseButton1Click"}) do
+                local sig = btn[sigName]
+                if sig and pcall(firesignal, sig) then fired = true end
+            end
+        end
+        if getconnections then
+            for _, sigName in ipairs({"Activated", "MouseButton1Click"}) do
+                local ok, conns = pcall(getconnections, btn[sigName])
+                if ok and conns then
+                    for _, c in ipairs(conns) do
+                        if pcall(function() c:Fire() end) then fired = true end
+                    end
+                end
+            end
+        end
+    end
+    return fired
+end
+
+-- لمس عنصر (للصفوف والدوائر اللي ما تكون أزرار)
+local function ConnCount(sig)
+    if not sig or not getconnections then return "?" end
+    local ok, c = pcall(getconnections, sig)
+    return (ok and c) and tostring(#c) or "?"
+end
+
+local function TapObject(obj)
+    -- لمس حقيقي بالإصبع (هذا اللي فتح الكاميرا في التجربة)
+    if not firesignal then return false end
+    local pos = obj.AbsolutePosition + obj.AbsoluteSize / 2
+    return pcall(function()
+        firesignal(obj.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1, Position = pos})
+        task.wait(0.05)
+        firesignal(obj.InputEnded, {UserInputType = Enum.UserInputType.MouseButton1, Position = pos})
+    end)
+end
+
+local function WaitFor(cond, timeout)
+    local waited = 0
+    while waited < timeout do
+        local ok, res = pcall(cond)
+        if ok and res then return res end
+        task.wait(0.5)
+        waited = waited + 0.5
+    end
+    return nil
+end
+
+--// ================= الهاتف =================
+local function FindPhone()
+    for _, obj in ipairs(PlayerGui:GetDescendants()) do
+        if obj.Name == "Phone" and obj:FindFirstChild("Holder") and obj.Holder:FindFirstChild("Screens") then
+            return obj
+        end
+    end
+    return nil
+end
+
+local function ShowScreen(name)
+    local phone = FindPhone()
+    if not phone then return false end
+    local screens = phone.Holder.Screens
+    local target = screens:FindFirstChild(name)
+    if not target then Log("❌ شاشة مو موجودة: " .. name) return false end
+    for _, s in ipairs(screens:GetChildren()) do
+        if s:IsA("GuiObject") then s.Visible = false end
+    end
+    target.Visible = true
+    return true
+end
+
+local function OpenPhone()
+    local phone = FindPhone()
+    if not phone then
+        Log("❌ ما لقيت الهاتف، افتحه يدوياً مرة وحدة")
+        return nil
+    end
+    if not phone.Visible then
+        phone.Visible = true
+        ShowScreen("Home")
+    end
+    Log("📱 فتحت الهاتف")
+    return phone
+end
+
+--// ================= زر التصوير =================
+-- الدائرة الكبيرة تحت وسط الشاشة (خارج الهاتف)
+local function InPhone(obj)
+    local p = obj.Parent
+    while p do
+        if p.Name == "Phone" then return true end
+        p = p.Parent
+    end
+    return false
+end
+
+local function FindShutter()
+    -- الاسم الحقيقي من التسجيل: MainUI.Frames.PhoneCameraGui.Bottom.ShutterBtn
+    local direct = PlayerGui:FindFirstChild("MainUI", true)
+    local shut = direct and direct:FindFirstChild("PhoneCameraGui", true)
+    shut = shut and shut:FindFirstChild("ShutterBtn", true)
+    if shut and shut:IsA("GuiButton") and shut.Visible then return shut end
+    local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1568, 705)
+    local skip = {"prev", "close", "back", "cancel", "mode", "filter", "flip", "switch", "cycle", "retake", "gallery", "remove", "exit", "setting"}
+    local best, bestScore = nil, -1
+    for _, d in ipairs(PlayerGui:GetDescendants()) do
+        if (d:IsA("GuiButton") or d:IsA("GuiObject")) and d.Visible and d.AbsoluteSize.X >= 40 and not InPhone(d) then
+            local n = string.lower(d.Name)
+            local bad = false
+            for _, w in ipairs(skip) do
+                if string.find(n, w, 1, true) then bad = true break end
+            end
+            local s = d.AbsoluteSize
+            local c = d.AbsolutePosition + s / 2
+            local cx, cy = c.X / vp.X, c.Y / vp.Y
+            local round = d:FindFirstChildWhichIsA("UICorner") ~= nil
+            local sized = s.X <= vp.X * 0.5 and math.abs(s.X - s.Y) < s.X * 0.2
+            if not bad and cx > 0.3 and cx < 0.7 and cy > 0.6 and sized and (d:IsA("GuiButton") or round) then
+                local score = s.X
+                if d:IsA("GuiButton") then score = score + 1000 end
+                if string.find(n, "shutter", 1, true) or string.find(n, "capture", 1, true) or string.find(n, "take", 1, true) or string.find(n, "photo", 1, true) then
+                    score = score + 100000
+                end
+                if score > bestScore then best, bestScore = d, score end
+            end
+        end
+    end
+    return best
+end
+
+--// ================= مسك التلفون وفتح سناب =================
+local function ContainsAny(name, words)
+    name = string.lower(name)
+    for _, w in ipairs(words) do
+        if string.find(name, w, 1, true) then return true end
+    end
+    return false
+end
+
+-- يمسك التلفون: إما Tool، أو زر الهاتف في الواجهة
+-- يجرب طرق لمس متعددة لحد ما يتأكد إن الشي صار (verify)
+local VIM = (function()
+    local ok, svc = pcall(function() return game:GetService("VirtualInputManager") end)
+    return ok and svc or nil
+end)()
+
+local LastMethod = nil
+local function Activate(obj, verify, waitSec)
+    if not obj then return false end
+    if not verify then
+        return TapObject(obj)
+    end
+    waitSec = waitSec or 1.0
+    local function Done()
+        local ok, r = pcall(verify)
+        return ok and r and true or false
+    end
+    local methods = {
+        -- 1) لمس حقيقي عن طريق VirtualInputManager (إذا الجهاز يدعمه)
+        function()
+            if not VIM then return false end
+            local pos = obj.AbsolutePosition + obj.AbsoluteSize / 2
+            return pcall(function()
+                VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
+                task.wait(0.05)
+                VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
+            end)
+        end,
+        -- 2) لمس عن طريق firesignal (InputBegan/InputEnded)
+        function() return TapObject(obj) end,
+        -- 3) إشارات الزر مباشرة
+        function()
+            if not firesignal or not obj:IsA("GuiButton") then return false end
+            pcall(firesignal, obj.MouseButton1Down)
+            pcall(firesignal, obj.MouseButton1Up)
+            pcall(firesignal, obj.Activated)
+            return true
+        end,
+    }
+    -- نجرب آخر طريقة نجحت أول (أسرع)
+    local order = {}
+    if LastMethod then table.insert(order, LastMethod) end
+    for i = 1, #methods do
+        if i ~= LastMethod then table.insert(order, i) end
+    end
+    for _, i in ipairs(order) do
+        if Done() then return true end
+        pcall(methods[i])
+        local t = 0
+        while t < waitSec do
+            if Done() then
+                LastMethod = i
+                Log("✅ اللمس نجح (طريقة " .. i .. ")")
+                return true
+            end
+            task.wait(0.1)
+            t = t + 0.1
+        end
+    end
+    Log("⚠️ كل طرق اللمس ما اشتغلت على: " .. obj.Name)
+    return false
+end
+
+local function EquipPhone()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local tool
+    for _, container in ipairs({char, LocalPlayer:FindFirstChildOfClass("Backpack")}) do
+        if container then
+            for _, t in ipairs(container:GetChildren()) do
+                if t:IsA("Tool") and ContainsAny(t.Name, {"phone", "تلفون", "هاتف"}) then tool = t break end
+            end
+        end
+        if tool then break end
+    end
+    if tool and hum and tool.Parent ~= char then
+        pcall(function() hum:EquipTool(tool) end)
+        Log("🤚 مسكت التلفون: " .. tool.Name)
+    end
+
+    local phone = FindPhone()
+    if not phone then
+        -- ندور على زر الهاتف في الواجهة (مو داخل الهاتف نفسه)
+        for _, d in ipairs(PlayerGui:GetDescendants()) do
+            if d:IsA("GuiButton") and d.Visible and not InPhone(d) and ContainsAny(d.Name, {"phone", "هاتف"}) then
+                PressButton(d)
+                Log("📱 ضغطت زر الهاتف: " .. d.ClassName .. ":" .. d.Name)
+                break
+            end
+        end
+        phone = WaitFor(FindPhone, 4)
+    end
+    if not phone then
+        Log("❌ ما لقيت الهاتف، امسكه يدوياً وبعدين اضغط الزر")
+        return nil
+    end
+    phone.Visible = true
+    if not WaitFor(function() return phone.Holder.Screens:FindFirstChild("Home") end, 2) then
+        Log("⚠️ ما لقيت شاشة Home")
+    end
+    task.wait(1.5) -- تنتظر حركة رفع التلفون تخلص
+    Log("📱 التلفون جاهز")
+    return phone
+end
+
+local function OpenSnapFromHome(phone)
+    -- يرجع true إذا سناب انفتح
+    local screens = phone.Holder.Screens
+    local vs = screens:FindFirstChild("VollSnap")
+    local function Cands()
+        local home = screens:FindFirstChild("Home")
+        local list, seen = {}, {}
+        if not home then return list end
+        -- الترتيب: "VollSnap" (أيقونة سناب الصفراء في شاشة الهوم)، ثم "Chatting" (زر سناب في الشريط السفلي)، ثم أي اسم فيه snap
+        for _, want in ipairs({"VollSnap", "Chatting"}) do
+            for _, d in ipairs(home:GetDescendants()) do
+                if d:IsA("GuiButton") and d.Visible and d.Name == want and not seen[d] then
+                    seen[d] = true table.insert(list, d)
+                end
+            end
+        end
+        for _, d in ipairs(home:GetDescendants()) do
+            if d:IsA("GuiButton") and d.Visible and ContainsAny(d.Name, {"snap"}) and not seen[d] then
+                seen[d] = true table.insert(list, d)
+            end
+        end
+        return list
+    end
+    local list = Cands()
+    for _ = 1, 8 do
+        if #list > 0 then break end
+        task.wait(0.5)
+        list = Cands()
+    end
+    if #list == 0 then
+        local names = {}
+        for _, d in ipairs(screens.Home:GetDescendants()) do
+            if d:IsA("GuiButton") and d.Visible and #names < 12 then table.insert(names, d.Name) end
+        end
+        Log("🔎 ما لقيت أيقونة سناب. أزرار الهوم: " .. table.concat(names, ", "))
+        return false
+    end
+    for i, btn in ipairs(list) do
+        if i > 3 then break end
+        ShowScreen("Home")
+        task.wait(0.3)
+        Log("👆 ضغطت: " .. btn.Name)
+        local ok = Activate(btn, function() return vs and vs.Visible end, 1.5)
+        if ok then
+            task.wait(1.0) -- تنتظر القوائم تتحمّل
+            Log("✅ سناب انفتح")
+            return true
+        end
+    end
+    Log("❌ سناب ما انفتح من الهوم")
+    return false
+end
+
+--// ================= الإرسال =================
+local function FindPlayerByName(name)
+    if not name or name == "" then return nil end
+    name = string.lower(name)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if string.find(string.lower(p.Name), name, 1, true) or string.find(string.lower(p.DisplayName), name, 1, true) then
+            return p
+        end
+    end
+    return nil
+end
+
+-- يفتح التلفون مباشرة بدون ما يمسكه
+local function QuickOpenPhone()
+    local phone = FindPhone()
+    if not phone then
+        Log("❌ ما لقيت الهاتف، امسكه يدوياً مرة وحدة")
+        return nil
+    end
+    -- نسكّر ونفتح من جديد عشان نبدأ من الهوم
+    phone.Visible = false
+    task.wait(0.3)
+    phone.Visible = true
+    ShowScreen("Home")
+    task.wait(0.6)
+    Log("📱 التلفون مفتوح من الهوم")
+    return phone
+end
+
+-- يلقى زر Send الأخير بأسفل قائمة المستلمين (مثل: "Send › (1)")
+local function FindSendButton(root)
+    local best, bestY = nil, -math.huge
+    for _, d in ipairs(root:GetDescendants()) do
+        if (d:IsA("TextButton") or d:IsA("TextLabel")) and d.Visible and d.AbsoluteSize.X > 0 then
+            local t = tostring(d.Text or "")
+            if string.find(t, "Send", 1, true) and (string.find(t, "›", 1, true) or string.find(t, "%(%d+%)")) then
+                if d.AbsolutePosition.Y > bestY then best, bestY = d, d.AbsolutePosition.Y end
+            end
+        end
+    end
+    if not best then return nil end
+    if best:IsA("TextButton") then return best end
+    local p = best.Parent
+    while p and p ~= root do
+        if p:IsA("GuiButton") then return p end
+        p = p.Parent
+    end
+    return best
+end
+
+local function Send(mode, targetPlayer)
+
+    -- 1) نمسك التلفون (زي ما تسوي يدوياً)
+    local phone = QuickOpenPhone()
+    if not phone then return end
+
+    -- 2) نفتح سناب من الهوم
+    if not OpenSnapFromHome(phone) then return "retry" end
+    local vs = phone.Holder.Screens:FindFirstChild("VollSnap")
+    if not vs then Log("❌ ما فتحت سناب") return "retry" end
+    task.wait(0.2)
+
+    local camBtn = vs and vs:FindFirstChild("SnapCamera", true)
+    if not camBtn then Log("❌ ما لقيت زر الكاميرا") return end
+    local function ComposeReady()
+        local c = vs:FindFirstChild("compose", true)
+        if not c then return nil end
+        local btn = (mode == "story") and c:FindFirstChild("Story", true) or c:FindFirstChild("SendTo", true)
+        return (btn and btn.Visible) and c or nil
+    end
+
+    -- نضغط الكاميرا، وبعدين نضغط زر التصوير كل ثانية ونص لين تظهر شاشة الإرسال
+    -- نلقى زر الكاميرا الظاهر فعلاً (ممكن يكون فيه أكثر من وحدة)
+    local bestCam, camList = nil, {}
+    for _, d in ipairs(vs:GetDescendants()) do
+        if d.Name == "SnapCamera" and d:IsA("GuiObject") then
+            table.insert(camList, d.ClassName .. " vis=" .. tostring(d.Visible) .. " w=" .. math.floor(d.AbsoluteSize.X) .. " act=" .. ConnCount(d:IsA("GuiButton") and d.Activated or nil))
+            if d.Visible and d.AbsoluteSize.X > 0 and (not bestCam or d.AbsoluteSize.X > bestCam.AbsoluteSize.X) then
+                bestCam = d
+            end
+        end
+    end
+    Log("🔎 أزرار الكاميرا: " .. (#camList > 0 and table.concat(camList, " | ") or "ما لقيت"))
+    if bestCam then camBtn = bestCam end
+
+    -- اللمس بالإصبع هو اللي فتح الكاميرا في التجربة (ما تفتحها الإشارات المباشرة)
+    Log("📷 لمست زر الكاميرا (SnapCamera)")
+    local mainUI = PlayerGui:FindFirstChild("MainUI")
+    local camGui = mainUI and mainUI.Frames:FindFirstChild("PhoneCameraGui")
+    local camOpen = Activate(camBtn, function() return camGui and camGui.Visible end, 2.5)
+    Log(camOpen and "📷 الكاميرا فتحت ✅" or "📷 الكاميرا ما فتحت")
+    if not camOpen then
+        Log("❌ الكاميرا ما فتحت في هذي المحاولة")
+        return "retry"
+    end
+    local compose
+    local shutterPresses = 0
+    local lastShotT = -100
+    for t = 1, 30 do
+        task.wait(0.5)
+        if shutterPresses > 0 then
+            compose = ComposeReady()
+            if compose and camGui and camGui.Visible then compose = nil end
+            if compose then break end
+        end
+        if (t == 8 or t == 20) and not (camGui and camGui.Visible) then
+            Activate(camBtn, function() return camGui and camGui.Visible end, 2.5)
+            Log("🔁 أعدت ضغط الكاميرا")
+        end
+        if t >= 2 and t % 3 == 2 and (shutterPresses == 0 or (camGui and camGui.Visible and t - lastShotT >= 6)) then
+            local sh = FindShutter()
+            if sh then
+                shutterPresses = shutterPresses + 1
+                lastShotT = t
+                Log("📸 ضغط التصوير #" .. shutterPresses .. ": " .. sh.ClassName .. ":" .. sh.Name)
+                Activate(sh, function() return not (camGui and camGui.Visible) end, 2.5)
+            end
+        end
+    end
+    if not compose then Log("⏳ ننتظر الصورة...") end
+
+    -- ننتظر الصورة وتظهر شاشة الإرسال
+    if not compose then
+        if shutterPresses == 0 then
+            Log("❌ ما لقيت زر التصوير، ما أرسلت شي")
+            return
+        end
+        compose = WaitFor(function()
+            local c = ComposeReady()
+            return (c and not (camGui and camGui.Visible)) and c or nil
+        end, 120)
+    end
+    if not compose then
+        Log("⏱️ ما ظهرت شاشة الإرسال خلال دقيقتين")
+        return
+    end
+    task.wait(0.5)
+
+    if mode == "story" then
+        Activate(compose:FindFirstChild("Story", true), function() return not ComposeReady() end, 1.5)
+        Log("📖 أرسلت الستوري")
+        return
+    end
+
+    -- سناب: نفتح قائمة المستلمين ونختار اللاعب
+    Activate(compose:FindFirstChild("SendTo", true), function()
+        local r = vs:FindFirstChild("recipients", true)
+        return r and r.Visible
+    end, 2.5)
+    local recipients = WaitFor(function()
+        local r = vs:FindFirstChild("recipients", true)
+        return (r and r.Visible) and r or nil
+    end, 5)
+    if not recipients then Log("❌ ما فتحت قائمة المستلمين") return end
+    task.wait(0.6)
+
+    local function Count()
+        local b = FindSendButton(recipients)
+        local n = b and string.match(tostring(b.Text), "%((%d+)%)")
+        return tonumber(n) or 0
+    end
+    -- نلقى اللاعبين اللي بالقائمة (بدون حسابك)
+    local function Candidates()
+        local out = {}
+        for _, d in ipairs(recipients:GetDescendants()) do
+            if d:IsA("GuiObject") and d.Visible and d.AbsoluteSize.X > 60 and string.sub(d.Name, 1, 7) == "Player_" then
+                local uid = tonumber(string.sub(d.Name, 8))
+                if uid ~= LocalPlayer.UserId then table.insert(out, d) end
+            end
+        end
+        table.sort(out, function(x, y)
+            if math.abs(x.AbsolutePosition.Y - y.AbsolutePosition.Y) > 4 then
+                return x.AbsolutePosition.Y < y.AbsolutePosition.Y
+            end
+            return x.AbsoluteSize.X > y.AbsoluteSize.X
+        end)
+        return out
+    end
+
+    local cnt = Count()
+    if cnt > 1 then
+        Log("⚠️ محدد " .. cnt .. " لاعبين، ما أرسلت. ألغِ التحديد الزايد وجرب مرة ثانية")
+        return
+    end
+    if cnt == 0 then
+        -- ما فيه أحد محدد: نختار أول لاعب بالقائمة تلقائياً
+        local cands = Candidates()
+        if #cands == 0 then Log("❌ ما لقيت لاعب بقائمة Send") return "retry" end
+        local picked = false
+        for i = 1, math.min(3, #cands) do
+            Activate(cands[i], function() return Count() >= 1 end, 1.2)
+            if Count() >= 1 then picked = true break end
+        end
+        if not picked then Log("❌ ما قدرت أختار لاعب") return "retry" end
+        cnt = Count()
+        if cnt ~= 1 then Log("⚠️ التحديد صار " .. cnt .. "، ما أرسلت") return end
+        Log("👤 اخترت لاعب تلقائياً")
+    end
+    local sendBtn = FindSendButton(recipients)
+    if not sendBtn then Log("❌ ما لقيت زر Send بأسفل القائمة") return "retry" end
+    Log("🔎 زر الإرسال: [" .. tostring(sendBtn.Text) .. "]")
+    local sent = Activate(sendBtn, function() return not recipients.Visible end, 2.0)
+    if not sent then Log("❌ ما اشتغل الضغط على Send") return "retry" end
+    Log("📸 أرسلت السناب")
+end
+
+
+--// ================= التنقل بين التبويبات =================
+local function SelectTab(name)
+    StoryPage.Visible = name == "story"
+    SnapPage.Visible = name == "snap"
+    BgPage.Visible = name == "bg"
+    local function Style(btn, on)
+        btn.BackgroundColor3 = on and C.accent or C.card
+        btn.TextColor3 = on and Color3.fromRGB(20, 20, 20) or C.text
+    end
+    Style(TabStory, name == "story")
+    Style(TabSnap, name == "snap")
+    Style(TabBg, name == "bg")
+end
+TabStory.MouseButton1Click:Connect(function() SelectTab("story") end)
+TabSnap.MouseButton1Click:Connect(function() SelectTab("snap") end)
+TabBg.MouseButton1Click:Connect(function() SelectTab("bg") end)
+SelectTab("story")
+
+--// ================= التشغيل =================
+local busy = false
+local AutoOn = false
+
+-- ينفذ إرسال ويرجع بعد انتهائه (يعيد المحاولة حتى 3 مرات)
+local function RunSync(mode, targetPlayer)
+    busy = true
+    local result = nil
+    for cycle = 1, 3 do
+        local ok, res = pcall(Send, mode, targetPlayer)
+        if not ok then Log("❌ خطأ: " .. tostring(res)) result = "error" break end
+        if res ~= "retry" then result = res or "done" break end
+        if cycle < 3 then
+            Log("🔁 أعيد المحاولة (" .. (cycle + 1) .. "/3)")
+            task.wait(1.5)
+        else
+            result = "failed"
+            Log("❌ ما نجحت بعد 3 محاولات")
+        end
+    end
+    busy = false
+    return result
+end
+
+local function RunAsync(mode, targetPlayer, onDone)
+    if busy then Log("⏳ شغال حالياً، انتظر") return end
+    task.spawn(function()
+        local r = RunSync(mode, targetPlayer)
+        if onDone then onDone(r) end
+    end)
+end
+
+local function SetAutoLabel()
+    if AutoOn then
+        AutoBtn.Text = "⏹ أوقف التلقائي"
+        AutoBtn.BackgroundColor3 = C.red
+    else
+        AutoBtn.Text = "🔁 كل 3 ثواني تلقائي"
+        AutoBtn.BackgroundColor3 = C.green
+    end
+end
+
+StoryOnceBtn.MouseButton1Click:Connect(function()
+    if AutoOn then Log("⚠️ التلقائي شغال، أوقفه أول") return end
+    StoryStatus.Text = "⏳ يرسل ستوري..."
+    RunAsync("story", nil, function(r)
+        StoryStatus.Text = (r == "done") and "✅ تم إرسال الستوري" or "❌ ما انرسل الستوري"
+    end)
+end)
+
+AutoBtn.MouseButton1Click:Connect(function()
+    if AutoOn then
+        AutoOn = false
+        SetAutoLabel()
+        StoryStatus.Text = "⏹ وقف التلقائي"
+        Log("⏹ وقف الستوري التلقائي")
+        return
+    end
+    if SnapAutoOn then Log("⚠️ أوقف السناب التلقائي أول") return end
+    AutoOn = true
+    SetAutoLabel()
+    Log("🔁 بدأ الستوري التلقائي (كل 3 ثواني)")
+    task.spawn(function()
+        local count = 0
+        while AutoOn do
+            if not busy then
+                count = count + 1
+                StoryStatus.Text = "🔁 ستوري تلقائي #" .. count
+                local r = RunSync("story", nil)
+                if r == "done" then
+                    StoryStatus.Text = "✅ ستوري #" .. count .. " انرسل، الانتظار 3 ثواني"
+                else
+                    StoryStatus.Text = "⚠️ ستوري #" .. count .. " ما انرسل"
+                end
+            end
+            local waited = 0
+            while AutoOn and waited < 3 do
+                task.wait(0.2)
+                waited = waited + 0.2
+            end
+        end
+        StoryStatus.Text = "⏹ وقف التلقائي"
+    end)
+end)
+
+--// ================= سناب: مرة واحدة / تلقائي =================
+local SnapAutoOn = false
+local function SetSnapAutoLabel()
+    if SnapAutoOn then
+        SnapAutoBtn.Text = "⏹ أوقف التلقائي"
+        SnapAutoBtn.BackgroundColor3 = C.red
+    else
+        SnapAutoBtn.Text = "🔁 كل 3 ثواني"
+        SnapAutoBtn.BackgroundColor3 = C.green
+    end
+end
+
+SnapOnceBtn.MouseButton1Click:Connect(function()
+    if SnapAutoOn then Log("⚠️ التلقائي شغال، أوقفه أول") return end
+    SnapStatus.Text = "⏳ يرسل سناب..."
+    RunAsync("snap", nil, function(r)
+        SnapStatus.Text = (r == "done") and "✅ تم إرسال السناب" or "❌ ما انرسل السناب"
+    end)
+end)
+
+SnapAutoBtn.MouseButton1Click:Connect(function()
+    if SnapAutoOn then
+        SnapAutoOn = false
+        SetSnapAutoLabel()
+        SnapStatus.Text = "⏹ وقف التلقائي"
+        Log("⏹ وقف السناب التلقائي")
+        return
+    end
+    if AutoOn then Log("⚠️ أوقف الستوري التلقائي أول") return end
+    SnapAutoOn = true
+    SetSnapAutoLabel()
+    Log("🔁 بدأ السناب التلقائي كل 3 ثواني")
+    task.spawn(function()
+        local count = 0
+        while SnapAutoOn do
+            if not busy then
+                count = count + 1
+                SnapStatus.Text = "🔁 سناب تلقائي #" .. count
+                local r = RunSync("snap", nil)
+                SnapStatus.Text = (r == "done") and ("✅ سناب #" .. count .. " انرسل، الانتظار 3 ثواني") or ("⚠️ سناب #" .. count .. " ما انرسل")
+            end
+            local waited = 0
+            while SnapAutoOn and waited < 3 do
+                task.wait(0.2)
+                waited = waited + 0.2
+            end
+        end
+        SnapStatus.Text = "⏹ وقف التلقائي"
+    end)
+end)
+
+--// ================= الخلفية =================
+local HttpService = game:GetService("HttpService")
+local WP_FILE = "phone_wallpapers.json"
+local Wallpapers = {}      -- قائمة معرفات الصور rbxassetid://...
+local Originals = {}   -- [ImageLabel] = الصورة الأصلية
+
+local function SetBgStatus(text, color)
+    BgStatus.Text = text
+    BgStatus.TextColor3 = color or C.sub
+end
+
+local function SaveWallpapers()
+    pcall(function()
+        if writefile then writefile(WP_FILE, HttpService:JSONEncode(Wallpapers)) end
+    end)
+end
+
+local function LoadWallpapers()
+    pcall(function()
+        if isfile and readfile and isfile(WP_FILE) then
+            local data = HttpService:JSONDecode(readfile(WP_FILE))
+            if type(data) == "table" then Wallpapers = data end
+        end
+    end)
+end
+
+-- يلقى كل طبقات الخلفية بالهاتف (الصور الكبيرة، بكل الشاشات: القفل والهوم)
+local function FindWallTargets()
+    local phone = FindPhone()
+    if not phone then return {} end
+    local hs = phone.Holder.AbsoluteSize
+    local out = {}
+    for _, d in ipairs(phone.Holder:GetDescendants()) do
+        if d:IsA("ImageLabel") then
+            local fullScale = d.Size.X.Scale >= 0.9 and d.Size.Y.Scale >= 0.9
+            local bigAbs = hs.X > 0 and d.AbsoluteSize.X >= hs.X * 0.8 and d.AbsoluteSize.Y >= hs.Y * 0.8
+            if fullScale or bigAbs then table.insert(out, d) end
+        end
+    end
+    return out
+end
+
+local function NormalizeId(text)
+    text = string.gsub(text or "", "%s+", "")
+    if text == "" then return nil end
+    if string.match(text, "^%d+$") then return "rbxassetid://" .. text end
+    if string.match(text, "^rbxassetid://%d+$") then return text end
+    return nil
+end
+
+local function ApplyWallpaper(imageId)
+    local targets = FindWallTargets()
+    if #targets == 0 then SetBgStatus("❌ ما لقيت خلفية الهاتف (افتح الهاتف أول)", C.red) return false end
+    for _, t in ipairs(targets) do
+        if Originals[t] == nil then Originals[t] = t.Image end
+        t.Image = imageId
+    end
+    SetBgStatus("⏳ أتحقق من تحميل الصورة...", C.sub)
+    task.wait(1.5)
+    local loaded = 0
+    for _, t in ipairs(targets) do
+        if t.IsLoaded then loaded = loaded + 1 end
+    end
+    if loaded > 0 then
+        SetBgStatus("✅ انطبقت على " .. #targets .. " طبقة، وتحمّلت الصورة", C.green)
+    else
+        SetBgStatus("⚠️ انطبقت على " .. #targets .. " طبقة، بس الصورة ما تحمّلت (تأكد من الرقم)", C.red)
+    end
+    return true
+end
+
+local RefreshBgList
+RefreshBgList = function()
+    for _, c in ipairs(BgListFrame:GetChildren()) do
+        if c:IsA("GuiObject") then c:Destroy() end
+    end
+    if #Wallpapers == 0 then
+        MakeLabel(BgListFrame, "ما فيه خلفيات مضافة بعد", UDim2.new(1, -8, 0, 30), UDim2.new(0, 0, 0, 0), C.sub, Enum.Font.Gotham, 10)
+        return
+    end
+    for i, id in ipairs(Wallpapers) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 30)
+        row.BackgroundColor3 = C.cardHi
+        row.BorderSizePixel = 0
+        row.LayoutOrder = i
+        row.Parent = BgListFrame
+        Corner(row, 8)
+
+        local apply = MakeBtn(row, "🖼️  خلفية " .. i, UDim2.new(1, -36, 1, 0), UDim2.new(0, 0, 0, 0), C.cardHi, 10)
+        apply.TextXAlignment = Enum.TextXAlignment.Left
+        apply.BackgroundTransparency = 1
+        apply.MouseButton1Click:Connect(function() ApplyWallpaper(id) end)
+
+        local del = MakeBtn(row, "✕", UDim2.new(0, 26, 0, 22), UDim2.new(1, -30, 0.5, -11), C.red, 10)
+        del.MouseButton1Click:Connect(function()
+            table.remove(Wallpapers, i)
+            SaveWallpapers()
+            RefreshBgList()
+            SetBgStatus("🗑️ انحذفت الخلفية", C.sub)
+        end)
+    end
+end
+
+AddBgBtn.MouseButton1Click:Connect(function()
+    local id = NormalizeId(IdBox.Text)
+    if not id then SetBgStatus("❌ اكتب رقم صورة صحيح", C.red) return end
+    table.insert(Wallpapers, id)
+    SaveWallpapers()
+    IdBox.Text = ""
+    RefreshBgList()
+    ApplyWallpaper(id)
+end)
+
+ResetBgBtn.MouseButton1Click:Connect(function()
+    local n = 0
+    for t, img in pairs(Originals) do
+        if t.Parent then
+            t.Image = img
+            n = n + 1
+        end
+    end
+    Originals = {}
+    if n > 0 then
+        SetBgStatus("↩️ رجعت الخلفية الأصلية (" .. n .. " طبقة)", C.green)
+    else
+        SetBgStatus("ما فيه خلفية أصلية محفوظة (غيّر خلفية أول)", C.sub)
+    end
+end)
+
+LoadWallpapers()
+RefreshBgList()
+
+--// ================= أزرار عامة =================
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    Content.Visible = not minimized
+    SideBar.Visible = not minimized
+    Panel.Size = minimized and UDim2.new(0, WIDTH, 0, 28) or UDim2.new(0, WIDTH, 0, HEIGHT)
+end)
+
+XBtn.MouseButton1Click:Connect(function()
+    AutoOn = false
+    SnapAutoOn = false
+    Gui:Destroy()
+end)
+
+
+
+Log("✅ جاهز. اختر تبويب ستوري أو سناب.")
+Notify("Snap & Story Pro", "جاهز ✅")
