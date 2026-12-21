@@ -1,0 +1,1198 @@
+--[[
+    ═══════════════════════════════════════════════════
+       Four Colors Assistant v1  —  Delta Executor
+    ═══════════════════════════════════════════════════
+    مساعد لعبة Four Colors (UNO):
+- لوحة حية: الكارت العلوي، دور مين، الديك، الاتجاج
+- كشف حالة الخصوم: عدد الكروت + تنبيه UNO
+- عدّاد الكروت: احتمالات شو ماسك الخصم (عدّ كروت)
+- اقتراح أحلى كرت تلعبه
+- AUTO PLAY: يتعلّم أوامر اللعب من أول كرت تلعبه
+        يدوياً بعدها بيلعب لحالو بنفس البروتوكول
+
+    الاستعمال:
+      1) شغّل السكربت وانت داخل طاولة Four Colors
+      2) لعب كرت وحدة يدوياً (علشان يتعلّم الأمر)
+      3) اضغط AUTO = يلعب لحالو بعدها
+]]
+
+--=====================  الإعدادات  =====================
+local AUTO_DELAY      = 0.6
+local MAX_HAND_CHIPS  = 25
+
+--=====================  خدمات  =====================
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local guiParent = (type(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+pcall(function()
+for _, n in ipairs({ "FC_ASSISTANT", "AUTO_UNO" }) do
+local old = guiParent:FindFirstChild(n)
+if old then old:Destroy() end
+end
+end)
+
+--=====================  أدوات  =====================
+local function copyText(text)
+if type(setclipboard) == "function" then
+pcall(setclipboard, text)
+elseif type(toclipboard) == "function" then
+pcall(toclipboard, text)
+end
+end
+
+local function create(className, props)
+local inst = Instance.new(className)
+for k, v in pairs(props) do
+if k ~= "Parent" then
+inst[k] = v
+end
+end
+inst.Parent = props.Parent
+return inst
+end
+
+local function trunc(s, n)
+if type(s) == "string" and #s > n then
+return string.sub(s, 1, n) .. "..."
+end
+return s
+end
+
+--=====================  نموذج الكروت  =====================
+local COLOR_RGB = {
+Red    = Color3.fromRGB(215, 65, 65),
+Green  = Color3.fromRGB(60, 175, 85),
+Blue   = Color3.fromRGB(65, 115, 215),
+Yellow = Color3.fromRGB(225, 185, 50),
+Wild   = Color3.fromRGB(155, 90, 200),
+}
+
+local function normColor(c)
+local s = tostring(c or ""):lower()
+if string.find(s, "red", 1, true) then return "Red" end
+if string.find(s, "green", 1, true) then return "Green" end
+if string.find(s, "blue", 1, true) then return "Blue" end
+if string.find(s, "yellow", 1, true) then return "Yellow" end
+return "Wild"
+end
+
+local function normValue(v)
+if type(v) == "number" then return tostring(v) end
+local s = tostring(v or ""):lower()
+if string.find(s, "skip", 1, true) then return "Skip" end
+if string.find(s, "reverse", 1, true) then return "Reverse" end
+if string.find(s, "+2", 1, true) or string.find(s, "draw2", 1, true)
+or string.find(s, "drawtwo", 1, true) then return "+2" end
+if string.find(s, "+4", 1, true) or string.find(s, "draw4", 1, true)
+or string.find(s, "drawfour", 1, true) then return "+4" end
+if string.find(s, "wild", 1, true) then return "Wild" end
+return tostring(v)
+end
+
+local function cardColor(card) return normColor(card and card.color) end
+local function cardValue(card) return normValue(card and card.value) end
+local function isWildCard(card)
+local t = tostring(card and card.type or ""):lower()
+return t == "wild" or cardColor(card) == "Wild"
+end
+
+local function cardKey(card)
+return cardColor(card) .. "|" .. cardValue(card)
+end
+
+local function cardText(card)
+if not card then return "?" end
+local c = cardColor(card)
+local v = cardValue(card)
+local letter = string.sub(c, 1, 1)
+return letter .. v
+end
+
+local function formatCard(card)
+if not card then return "?" end
+return cardText(card) .. " (" .. tostring(card.type or "?") .. ")"
+end
+
+local function isColorName(s)
+if type(s) ~= "string" then return false end
+local l = string.lower(s)
+return l == "red" or l == "green" or l == "blue" or l == "yellow"
+or l == "purple" or l == "orange" or l == "wild" or l == "any"
+end
+
+local function colorCountsIn(hand)
+local counts = {}
+for _, c in ipairs(hand or {}) do
+local cc = cardColor(c)
+counts[cc] = (counts[cc] or 0) + 1
+end
+return counts
+end
+
+local function bestWildColor(hand)
+local counts = colorCountsIn(hand)
+local best, bestN = "Red", -1
+for _, c in ipairs({ "Red", "Green", "Blue", "Yellow" }) do
+if (counts[c] or 0) > bestN then
+best, bestN = c, counts[c] or 0
+end
+end
+return best
+end
+
+-- مطابقة اللعب: لون مطابق أو قيمة مطابقة أو وايلد
+local function isPlayable(card, topCard, currentColor)
+if not card then return false end
+if isWildCard(card) then return true end
+if currentColor and cardColor(card) == currentColor then return true end
+if topCard and cardValue(card) == cardValue(topCard) then return true end
+return false
+end
+
+--=====================  الديك (108 كروت)  =====================
+local function buildDeckModel()
+local deck = {}
+local colors = { "Red", "Green", "Blue", "Yellow" }
+for _, c in ipairs(colors) do
+deck[c .. "|0"] = 1
+for v = 1, 9 do
+deck[c .. "|" .. tostring(v)] = 2
+end
+deck[c .. "|Skip"] = 2
+deck[c .. "|Reverse"] = 2
+deck[c .. "|+2"] = 2
+end
+deck["Wild|Wild"] = 4
+deck["Wild|+4"] = 4
+return deck
+end
+
+local deckModel = buildDeckModel()
+local playedLog = {}     -- الكروت اللي انلعبت (أحداث CardPlayed فقط)
+local initialTop = nil   -- أول كارت انحط بالطاولة
+
+local function resetSeen()
+playedLog = {}
+initialTop = nil
+end
+
+local function markPlayed(card)
+if type(card) ~= "table" then return end
+table.insert(playedLog, card)
+end
+
+-- الكروت المرئية حالياً: اللي انلعبت + إيدك + أول كارت
+local function currentSeen(hand)
+local counts = {}
+local function add(card)
+if type(card) == "table" then
+local k = cardKey(card)
+counts[k] = (counts[k] or 0) + 1
+end
+end
+for _, c in ipairs(playedLog) do add(c) end
+for _, c in ipairs(hand or {}) do add(c) end
+add(initialTop)
+return counts
+end
+
+--=====================  حالة اللعبة  =====================
+local state = {
+players = {},
+topCard = nil,
+currentColor = nil,
+direction = 1,
+deckCount = 0,
+drawStackCount = 0,
+drawStackActive = false,
+myHand = {},
+gameStarted = false,
+myTurn = false,
+ended = false,
+turnToken = 0,
+}
+
+local function applyGameState(gameState, hand)
+if type(gameState) ~= "table" then return end
+state.players = gameState.players or state.players
+state.topCard = gameState.topCard or state.topCard
+state.direction = gameState.direction or state.direction
+state.deckCount = gameState.deckCount or state.deckCount
+state.drawStackCount = gameState.drawStackCount or 0
+state.drawStackActive = gameState.drawStackActive or false
+state.gameStarted = gameState.gameStarted or false
+state.ended = gameState.gameEnded or false
+if type(hand) == "table" then
+state.myHand = hand
+end
+if state.topCard then
+local tc = cardColor(state.topCard)
+-- لو الكارت العلوي وايلد: خلي اللون النشط كما هو (من حدث اللعب)
+if tc ~= "Wild" then
+state.currentColor = tc
+elseif not state.currentColor then
+state.currentColor = tc
+end
+end
+
+-- مين دوره؟
+state.myTurn = false
+if type(gameState.players) == "table" then
+for _, p in ipairs(gameState.players) do
+if type(p) == "table" and p.isCurrentPlayer then
+if LocalPlayer and (p.userId == LocalPlayer.UserId or p.name == LocalPlayer.Name) then
+state.myTurn = true
+end
+end
+end
+end
+state.turnToken = (state.turnToken or 0) + 1
+end
+
+--=====================  الواجهة  =====================
+local screenGui = create("ScreenGui", {
+Name = "AUTO_UNO",
+Parent = guiParent,
+ResetOnSpawn = false,
+DisplayOrder = 998,
+ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+
+local main = create("Frame", {
+Parent = screenGui,
+Position = UDim2.new(0, 12, 0, 12),
+Size = UDim2.new(0, 252, 0, 336),
+BackgroundColor3 = Color3.fromRGB(22, 24, 34),
+BorderSizePixel = 0,
+})
+create("UICorner", { Parent = main, CornerRadius = UDim.new(0, 10) })
+local mainStroke = create("UIStroke", { Parent = main, Color = Color3.fromRGB(70, 75, 100), Thickness = 1.5 })
+
+local titleBar = create("Frame", {
+Parent = main,
+Size = UDim2.new(1, 0, 0, 30),
+BackgroundColor3 = Color3.fromRGB(32, 35, 50),
+BorderSizePixel = 0,
+})
+create("UICorner", { Parent = titleBar, CornerRadius = UDim.new(0, 10) })
+create("Frame", {
+Parent = titleBar,
+AnchorPoint = Vector2.new(0, 1),
+Position = UDim2.new(0, 0, 1, 0),
+Size = UDim2.new(1, 0, 0, 10),
+BackgroundColor3 = Color3.fromRGB(32, 35, 50),
+BorderSizePixel = 0,
+})
+
+create("TextLabel", {
+Parent = titleBar,
+Position = UDim2.new(0, 8, 0, 0),
+Size = UDim2.new(0, 130, 1, 0),
+BackgroundTransparency = 1,
+Text = "AUTO UNO",
+TextColor3 = Color3.fromRGB(235, 235, 245),
+TextSize = 13,
+Font = Enum.Font.GothamBold,
+TextXAlignment = Enum.TextXAlignment.Left,
+})
+
+local function makeTitleBtn(text, xOffset, width, bg)
+local btn = create("TextButton", {
+Parent = titleBar,
+Position = UDim2.new(1, xOffset, 0, 3),
+Size = UDim2.new(0, width, 0, 24),
+BackgroundColor3 = bg,
+Text = text,
+TextColor3 = Color3.fromRGB(240, 240, 250),
+TextSize = 11,
+Font = Enum.Font.GothamBold,
+BorderSizePixel = 0,
+AutoButtonColor = true,
+})
+create("UICorner", { Parent = btn, CornerRadius = UDim.new(0, 6) })
+return btn
+end
+
+local autoBtn  = makeTitleBtn("AUTO PLAY", -132, 98, Color3.fromRGB(90, 95, 120))
+local arrowBtn = makeTitleBtn("▲", -32, 28, Color3.fromRGB(70, 80, 110))
+
+local function makeLabel(yPos, height, textSize, textColor, text)
+return create("TextLabel", {
+Parent = main,
+Position = UDim2.new(0, 8, 0, yPos),
+Size = UDim2.new(1, -16, 0, height),
+BackgroundTransparency = 1,
+Text = text,
+TextColor3 = textColor,
+TextSize = textSize,
+Font = Enum.Font.Gotham,
+TextWrapped = true,
+TextXAlignment = Enum.TextXAlignment.Left,
+TextYAlignment = Enum.TextYAlignment.Top,
+})
+end
+
+local turnBar     = makeLabel(34, 24, 13, Color3.fromRGB(200, 200, 215), "بانتظار اللعبة...")
+turnBar.BackgroundColor3 = Color3.fromRGB(40, 44, 62)
+turnBar.BackgroundTransparency = 0
+
+local infoLabel   = makeLabel(62, 30, 11, Color3.fromRGB(185, 190, 210), "")
+local oppLabel    = makeLabel(94, 30, 11, Color3.fromRGB(185, 190, 210), "")
+local suggestLabel= makeLabel(126, 22, 12, Color3.fromRGB(120, 220, 140), "")
+local counterLabel= makeLabel(150, 32, 10, Color3.fromRGB(150, 155, 180), "")
+local foeLabel    = makeLabel(184, 28, 10, Color3.fromRGB(170, 200, 255), "")
+local statusLabel = makeLabel(214, 26, 10, Color3.fromRGB(230, 190, 90), "")
+local outLabel    = makeLabel(242, 24, 9, Color3.fromRGB(110, 190, 130), "")
+
+-- إيد الكروت
+local handHolder = create("ScrollingFrame", {
+Parent = main,
+Position = UDim2.new(0, 8, 0, 268),
+Size = UDim2.new(1, -16, 0, 54),
+BackgroundColor3 = Color3.fromRGB(16, 18, 26),
+BorderSizePixel = 0,
+ScrollBarThickness = 3,
+CanvasSize = UDim2.new(0, 0, 0, 0),
+ScrollingDirection = Enum.ScrollingDirection.X,
+})
+create("UICorner", { Parent = handHolder, CornerRadius = UDim.new(0, 8) })
+create("UIListLayout", {
+Parent = handHolder,
+Padding = UDim.new(0, 4),
+FillDirection = Enum.FillDirection.Horizontal,
+SortOrder = Enum.SortOrder.LayoutOrder,
+})
+create("UIPadding", {
+Parent = handHolder,
+PaddingTop = UDim.new(0, 5),
+PaddingLeft = UDim.new(0, 5),
+PaddingRight = UDim.new(0, 5),
+})
+
+--=====================  مقياس + حدود الشاشة  =====================
+local uiScale = create("UIScale", { Parent = main, Scale = 1 })
+
+local function clampMain()
+local vp = screenGui.AbsoluteSize
+if vp.X <= 0 or vp.Y <= 0 then return end
+-- تصغير الواجهة لو الشاشة قصيرة
+local s = math.min(1, (vp.Y - 24) / 336, (vp.X - 24) / 252)
+s = math.max(0.5, s)
+uiScale.Scale = s
+local w = 252 * s
+local h = main.Size.Y.Offset * s
+local x = math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w))
+local y = math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
+main.Position = UDim2.new(0, x, 0, y)
+end
+
+--=====================  سحب النافذة  =====================
+local dragging, dragStart, startPos
+
+local function touchOnButton(pos)
+for _, b in ipairs({ autoBtn, arrowBtn }) do
+local p, sz = b.AbsolutePosition, b.AbsoluteSize
+if pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y then
+return true
+end
+end
+return false
+end
+
+titleBar.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1
+or input.UserInputType == Enum.UserInputType.Touch then
+if touchOnButton(input.Position) then return end   -- لا تسحب وأنت تضغط زر
+dragging = true
+dragStart = input.Position
+startPos = main.Position
+input.Changed:Connect(function()
+if input.UserInputState == Enum.UserInputState.End then
+dragging = false
+clampMain()
+end
+end)
+end
+end)
+UserInputService.InputChanged:Connect(function(input)
+if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+or input.UserInputType == Enum.UserInputType.Touch) then
+local delta = input.Position - dragStart
+local vp = screenGui.AbsoluteSize
+local w = 252 * uiScale.Scale
+local h = main.Size.Y.Offset * uiScale.Scale
+local x = math.clamp(startPos.X.Offset + delta.X, 0, math.max(0, vp.X - w))
+local y = math.clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, vp.Y - h))
+main.Position = UDim2.new(0, x, 0, y)
+end
+end)
+
+--=====================  تعلّم البروتوكول (OUT)  =====================
+-- يلتقط أول أمر لعب حقيقي من واجهة اللعبة ويعيد استخدامه
+local learned = { play = nil, draw = nil, uno = nil, color = nil }
+
+local function snapshotArgs(pack)
+local out = {}
+for i = 2, (pack.n or #pack) do   -- [1] = اسم الأمر (نص)
+local v = pack[i]
+if type(v) == "table" and v.color ~= nil and v.type ~= nil then
+out[#out + 1] = { t = "card" }
+elseif type(v) == "number" then
+out[#out + 1] = { t = "num" }
+elseif type(v) == "string" and isColorName(v) then
+out[#out + 1] = { t = "color" }   -- لون يُستبدل بأفضل لون
+else
+out[#out + 1] = { t = "lit", v = v }
+end
+end
+return out
+end
+
+local function tryLearn(method, pack, remoteName)
+local first = pack[1]
+if type(first) ~= "string" then return end
+local a = string.lower(first)
+if string.find(a, "sound", 1, true) or string.find(a, "music", 1, true)
+or string.find(a, "emote", 1, true) or string.find(a, "dance", 1, true) then
+return
+end
+local kind = nil
+if a == "draw" or string.find(a, "drawcard", 1, true) or string.find(a, "draw_card", 1, true)
+or string.find(a, "drawcards", 1, true) or string.find(a, "pickcard", 1, true)
+or a == "pick" or string.find(a, "takecard", 1, true) then
+kind = "draw"
+elseif string.find(a, "playcard", 1, true) or string.find(a, "play_card", 1, true)
+or string.find(a, "cardplay", 1, true) or string.find(a, "discard", 1, true)
+or string.find(a, "placecard", 1, true) or string.find(a, "putcard", 1, true)
+or string.find(a, "dropcard", 1, true) or a == "play" or a == "card" or a == "drop" then
+kind = "play"
+elseif string.find(a, "uno", 1, true) then
+kind = "uno"
+elseif string.find(a, "color", 1, true) or string.find(a, "choose", 1, true) then
+kind = "color"
+end
+if kind then
+learned[kind] = {
+action = first,
+method = method,
+args = snapshotArgs(pack),
+remote = remoteName or "",
+}
+end
+end
+
+local function buildFireArgs(entry, chosenIndex, chosenCard)
+local out = { entry.action }
+for _, spec in ipairs(entry.args) do
+if spec.t == "card" then
+out[#out + 1] = chosenCard
+elseif spec.t == "num" then
+out[#out + 1] = chosenIndex
+elseif spec.t == "color" then
+out[#out + 1] = bestWildColor(state.myHand)   -- أحلى لون
+else
+out[#out + 1] = spec.v
+end
+end
+return out
+end
+
+--=====================  محرك اللعب الذكي  =====================
+local function minOpponentCards()
+local minOpp, who = math.huge, "?"
+for _, p in ipairs(state.players) do
+if type(p) == "table" and p.userId ~= (LocalPlayer and LocalPlayer.UserId) then
+local n = tonumber(p.cardCount) or 99
+if n < minOpp then
+minOpp, who = n, tostring(p.name or "?")
+end
+end
+end
+return minOpp, who
+end
+
+local function suggestCard()
+local hand = state.myHand
+if type(hand) ~= "table" or #hand == 0 then return nil, 0 end
+local top = state.topCard
+local color = state.currentColor
+local counts = colorCountsIn(hand)
+local minOpp = minOpponentCards()
+
+local bestIdx, bestScore = nil, -math.huge
+for i, card in ipairs(hand) do
+-- قانونية مطلقة: ما يلعب غير المطابق أبداً
+if isPlayable(card, top, color) then
+local score = 0
+local v = cardValue(card)
+local wild = isWildCard(card)
+
+-- لو المكدس شغّال: ارمي +2/+4 أو اسحب
+if state.drawStackActive and (state.drawStackCount or 0) > 0 then
+if v == "+2" or v == "+4" then
+score = score + 500
+else
+score = score - 500
+end
+end
+
+if wild then
+score = score - 45                -- وفّر الوايلد للطوارئ
+if #hand <= 2 then score = score + 70 end
+else
+score = score + (counts[cardColor(card)] or 1) * 4   -- ارمي اللون الكتير
+if tonumber(v) then score = score + tonumber(v) * 1.5 end
+if v == "Skip" or v == "Reverse" or v == "+2" then
+score = score + 10
+if minOpp <= 1 then             -- الخصم على وشك الفوز: اضربه!
+score = score + 90
+elseif minOpp == 2 then
+score = score + 35
+end
+end
+end
+
+if #hand == 2 then score = score + 45 end   -- اقترب من UNO
+
+if score > bestScore then
+bestScore = score
+bestIdx = i
+end
+end
+end
+return bestIdx, bestScore
+end
+
+--=====================  AUTO PLAY  =====================
+local autoEnabled = false
+local lastAutoToken = nil
+local pendingAutoCheck = nil
+local autoFailCount = 0
+local ourCall = false     -- يمنع تعلّم أوامرنا الخاصة
+
+local remoteRef = nil -- FourColorsRemote
+
+local function fireLearned(entry, chosenIndex, chosenCard)
+if not entry then return false end
+local args = buildFireArgs(entry, chosenIndex, chosenCard)
+local ok = pcall(function()
+local target = remoteRef
+-- استخدم الريموت اللي اتعلم منه (ممكن يكون مختلف عن FourColorsRemote)
+if entry.remote and entry.remote ~= "" and (not remoteRef or entry.remote ~= remoteRef.Name) then
+local alt = game.ReplicatedStorage:FindFirstChild(entry.remote, true)
+if alt then target = alt end
+end
+if not target then return end
+ourCall = true
+target[entry.method](target, table.unpack(args, 1, #args))
+end)
+ourCall = false
+return ok
+end
+
+-- ===== اكتشاف البروتوكول تلقائياً (تجربة وحدة بالدور - آمن) =====
+local probePlayFmt = {
+{ "PlayCard", "idx" },
+{ "PlayCard", "card" },
+{ "PlayCard", "idx", "card" },
+{ "Play", "idx" },
+{ "DiscardCard", "idx" },
+{ "PlayCard", "card", "idx" },
+{ "PlaceCard", "idx" },
+{ "PlayCard", "idx", "color" },
+{ "PlayCard", "card", "color" },
+}
+local probeDrawFmt = {
+{ "DrawCard" },
+{ "Draw" },
+{ "DrawCards", 1 },
+{ "PickCard" },
+{ "DrawCard", 1 },
+}
+local probeTried = {}
+local probeInFlight = nil
+
+local function fmtToEntry(fmt)
+local argsSpec = {}
+for i = 2, #fmt do
+local tok = fmt[i]
+if tok == "idx" then
+argsSpec[#argsSpec + 1] = { t = "num" }
+elseif tok == "card" then
+argsSpec[#argsSpec + 1] = { t = "card" }
+else
+argsSpec[#argsSpec + 1] = { t = "lit", v = tok }
+end
+end
+return {
+action = fmt[1],
+method = "FireServer",
+args = argsSpec,
+remote = (remoteRef and remoteRef.Name) or "",
+}
+end
+
+local function fireRaw(action, argsList)
+pcall(function()
+if not remoteRef then return end
+ourCall = true
+remoteRef.FireServer(remoteRef, action, table.unpack(argsList, 1, #argsList))
+end)
+ourCall = false
+end
+
+local function probeFire(kind, idx, card)
+local list = (kind == "play") and probePlayFmt or probeDrawFmt
+for _, fmt in ipairs(list) do
+local key = table.concat(fmt, "|")
+if not probeTried[key] then
+probeTried[key] = true
+local out = {}
+local toks = {}
+for i = 2, #fmt do
+local tok = fmt[i]
+toks[#toks + 1] = tostring(tok)
+if tok == "idx" then out[#out + 1] = idx
+elseif tok == "card" then out[#out + 1] = card
+elseif tok == "color" then out[#out + 1] = bestWildColor(state.myHand)
+else out[#out + 1] = tok end
+end
+fireRaw(fmt[1], out)
+probeInFlight = {
+kind = kind,
+fmt = fmt,
+beforeCount = #state.myHand,
+at = os.clock(),
+}
+if statusLabel then
+statusLabel.Text = "🔍 جاري تجربة: " .. fmt[1] .. "(" .. table.concat(toks, ",") .. ")"
+end
+return true
+end
+end
+return false
+end
+
+-- التأكد من نجاح التجربة (تستدعى مع كل تحديث)
+local function resolveProbe()
+if not probeInFlight then return end
+local p = probeInFlight
+local now = os.clock()
+if p.kind == "play" and #state.myHand < p.beforeCount then
+learned.play = fmtToEntry(p.fmt)
+probeInFlight = nil
+if statusLabel then statusLabel.Text = "✅ اكتشفت البروتوكول: " .. tostring(p.fmt[1]) end
+elseif p.kind == "draw" and #state.myHand > p.beforeCount then
+learned.draw = fmtToEntry(p.fmt)
+probeInFlight = nil
+if statusLabel then statusLabel.Text = "✅ اكتشفت بروتوكول السحب" end
+elseif (now - p.at) > 3 then
+probeInFlight = nil
+lastAutoToken = nil   -- خلّينا نجرّب الصيغة الجاية بالدور نفسه
+if statusLabel then statusLabel.Text = "⚠ ما اشتغلت - رح أجرّب صيغة ثانية" end
+end
+end
+
+-- ===== تعيين اللون تلقائياً بعد الوايلد =====
+local probeColorFmt = {
+{ "ChooseColor" }, { "SetColor" }, { "PickColor" }, { "SelectColor" }, { "Color" },
+}
+local colorInFlight = nil
+
+local function ensureWildColor()
+if not remoteRef then return end
+local want = bestWildColor(state.myHand)
+if learned.color then
+fireRaw(learned.color.action, { want })
+colorInFlight = { want = want, at = os.clock(), fmt = nil }
+return
+end
+for _, fmt in ipairs(probeColorFmt) do
+local key = "COLOR|" .. fmt[1]
+if not probeTried[key] then
+probeTried[key] = true
+fireRaw(fmt[1], { want })
+colorInFlight = { want = want, at = os.clock(), fmt = fmt }
+if statusLabel then statusLabel.Text = "🎨 جاري تعيين اللون: " .. fmt[1] end
+return
+end
+end
+end
+
+local function resolveColor()
+if not colorInFlight then return end
+local p = colorInFlight
+if state.currentColor == p.want then
+if p.fmt then
+learned.color = {
+action = p.fmt[1],
+method = "FireServer",
+args = { { t = "color" } },
+remote = (remoteRef and remoteRef.Name) or "",
+}
+end
+colorInFlight = nil
+if statusLabel then statusLabel.Text = "✅ اللون انختار: " .. tostring(p.want) end
+elseif (os.clock() - p.at) > 2.5 then
+colorInFlight = nil
+end
+end
+
+local function tryAuto()
+if not autoEnabled or not remoteRef then return end
+if not state.myTurn or state.ended or not state.gameStarted then return end
+if lastAutoToken == state.turnToken then return end
+if probeInFlight then return end
+
+local idx = suggestCard()
+if idx then
+lastAutoToken = state.turnToken
+local beforeCount = #state.myHand
+local chosen = state.myHand[idx]
+task.delay(AUTO_DELAY, function()
+pcall(function()
+if learned.play then
+fireLearned(learned.play, idx, chosen)
+pendingAutoCheck = { token = state.turnToken, count = beforeCount, at = os.clock() }
+else
+probeFire("play", idx, chosen)
+end
+end)
+-- لو الكرت وايلد: تأكد من تعيين اللون تلقائياً
+if type(chosen) == "table" and isWildCard(chosen) then
+task.delay(0.6, function()
+pcall(function()
+if state.currentColor ~= bestWildColor(state.myHand) then
+ensureWildColor()
+end
+end)
+end)
+end
+-- إعلان UNO لما يضل كرت وحدة
+if #state.myHand == 2 and learned.uno then
+task.delay(0.3, function()
+pcall(fireLearned, learned.uno, 1, nil)
+end)
+end
+end)
+else
+-- ما في كرت صالح → اسحب
+lastAutoToken = state.turnToken
+task.delay(AUTO_DELAY, function()
+if learned.draw then
+pcall(fireLearned, learned.draw, 1, nil)
+else
+probeFire("draw", 1, nil)
+end
+end)
+end
+end
+
+--=====================  تحديث الواجهة  =====================
+local function updateUI()
+local idx = nil
+pcall(function()
+-- شريط الدور
+if state.ended then
+turnBar.Text = "انتهت الجولة"
+turnBar.BackgroundColor3 = Color3.fromRGB(90, 50, 55)
+elseif state.myTurn then
+turnBar.Text = "▶▶ دورك! العب هس"
+turnBar.BackgroundColor3 = Color3.fromRGB(40, 110, 60)
+mainStroke.Color = Color3.fromRGB(80, 220, 120)
+else
+local who = "?"
+for _, p in ipairs(state.players) do
+if type(p) == "table" and p.isCurrentPlayer then
+who = tostring(p.name or "?")
+end
+end
+turnBar.Text = "دور: " .. who
+turnBar.BackgroundColor3 = Color3.fromRGB(40, 44, 62)
+mainStroke.Color = Color3.fromRGB(70, 75, 100)
+end
+
+-- معلومات
+local arrow = (state.direction == 1) and "→" or "←"
+local topTxt = state.topCard and formatCard(state.topCard) or "-"
+infoLabel.Text = string.format(
+"العلوي: %s | اللون: %s | الديك: %d %s | المكدس: %d",
+topTxt, state.currentColor or "?", state.deckCount or 0, arrow, state.drawStackCount or 0
+)
+
+-- الخصوم
+local oppParts = {}
+for _, p in ipairs(state.players) do
+if type(p) == "table" then
+local n = tonumber(p.cardCount) or 0
+local flag = ""
+if n == 1 then flag = " UNO!" end
+if p.hasCalledOne then flag = flag .. " ✓" end
+oppParts[#oppParts + 1] = string.format("%s:%d%s", trunc(tostring(p.name or "?"), 10), n, flag)
+end
+end
+oppLabel.Text = table.concat(oppParts, " | ")
+
+-- الاقتراح
+idx = suggestCard()
+if idx and state.myHand[idx] then
+suggestLabel.Text = "💡 اقترح: " .. formatCard(state.myHand[idx])
+else
+suggestLabel.Text = "💡 ما في كرت صالح - اسحب كرت"
+end
+end)
+
+-- عدّاد الكروت (غير مرئية) - محمي حتى ما يوقف الواجهة
+pcall(function()
+local seen = currentSeen(state.myHand)
+local unseen = {}
+for k, total in pairs(deckModel) do
+unseen[k] = math.max(0, total - (seen[k] or 0))
+end
+local perColor = { Red = 0, Green = 0, Blue = 0, Yellow = 0, Wild = 0 }
+for k, n in pairs(unseen) do
+local c = string.match(k, "^(.+)|") or "Wild"
+perColor[c] = (perColor[c] or 0) + n
+end
+counterLabel.Text = string.format(
+"كروت غير مرئية: R%d G%d B%d Y%d | وايلد %d",
+perColor.Red, perColor.Green, perColor.Blue, perColor.Yellow, perColor.Wild
+)
+end)
+
+-- كشف احتمالي: شو ممكن يكون مع الخصم (أقرب واحد للنهاية)
+pcall(function()
+local best, bestN = nil, math.huge
+local myId = LocalPlayer and LocalPlayer.UserId
+for _, p in ipairs(state.players) do
+if type(p) == "table" then
+local n = tonumber(p.cardCount) or 0
+if n > 0 and n < bestN and p.userId ~= myId then
+best, bestN = p, n
+end
+end
+end
+if not best then
+for _, p in ipairs(state.players) do
+if type(p) == "table" then
+local n = tonumber(p.cardCount) or 0
+if n > 0 and n < bestN then
+best, bestN = p, n
+end
+end
+end
+end
+if best then
+local seen = currentSeen(state.myHand)
+local list, U = {}, 0
+for k, total in pairs(deckModel) do
+local c = math.max(0, total - (seen[k] or 0))
+if c > 0 then
+list[#list + 1] = { key = k, count = c }
+U = U + c
+end
+end
+table.sort(list, function(a, b) return a.count > b.count end)
+local parts = {}
+for i = 1, math.min(4, #list) do
+local e = list[i]
+local pct = (U > 0) and math.floor(bestN * e.count / U * 100) or 0
+local short = string.sub(e.key, 1, 1) .. (string.match(e.key, "|(.+)$") or "")
+parts[#parts + 1] = short .. "(" .. tostring(pct) .. "%)"
+end
+if U > 0 and U <= bestN + 3 then
+foeLabel.Text = string.format("🔍 %s: شبه مؤكد معه %d من %d: %s",
+trunc(tostring(best.name), 10), bestN, U, table.concat(parts, " "))
+else
+foeLabel.Text = string.format("🔍 %s: %d كروت | ترجيح: %s",
+trunc(tostring(best.name), 10), bestN, table.concat(parts, " "))
+end
+else
+foeLabel.Text = "🔍 ما في خصم نشط"
+end
+end)
+
+-- الحالة
+if probeInFlight then
+statusLabel.Text = "🔍 جاري تجربة البروتوكول..."
+statusLabel.TextColor3 = Color3.fromRGB(120, 200, 255)
+elseif learned.play then
+statusLabel.Text = "✅ البروتوكول جاهز - AUTO شغّال"
+statusLabel.TextColor3 = Color3.fromRGB(110, 220, 130)
+else
+statusLabel.Text = "⏳ اضغط AUTO (بيكتشف البروتوكول لحالو) أو لعب كرت يدوياً"
+statusLabel.TextColor3 = Color3.fromRGB(230, 190, 90)
+end
+
+-- إيد الكروت (محمي)
+pcall(function()
+for _, child in ipairs(handHolder:GetChildren()) do
+if child:IsA("TextButton") then child:Destroy() end
+end
+for i, card in ipairs(state.myHand) do
+if i > MAX_HAND_CHIPS then break end
+local c = cardColor(card)
+local isSuggested = (i == idx)
+local chip = create("TextButton", {
+Parent = handHolder,
+Size = UDim2.new(0, 38, 0, 40),
+BackgroundColor3 = COLOR_RGB[c] or COLOR_RGB.Wild,
+Text = cardText(card),
+TextColor3 = Color3.fromRGB(255, 255, 255),
+TextSize = 13,
+Font = Enum.Font.GothamBold,
+BorderSizePixel = isSuggested and 3 or 0,
+BorderColor3 = Color3.fromRGB(120, 255, 160),
+AutoButtonColor = true,
+LayoutOrder = i,
+})
+create("UICorner", { Parent = chip, CornerRadius = UDim.new(0, 8) })
+-- ضغطة على الكرت = لعبه (لو البروتوكول اتعلم)
+chip.Activated:Connect(function()
+if learned.play and state.myHand[i] then
+pcall(fireLearned, learned.play, i, state.myHand[i])
+else
+statusLabel.Text = "⏳ لعب كرت يدوياً أول حتى يتعلم الأمر"
+end
+end)
+end
+handHolder.CanvasSize = UDim2.new(0, #state.myHand * 42 + 10, 0, 0)
+end)
+
+-- فحص حماية AUTO: ما نطفّيه - نعيد المحاولة بدل الإطفاء
+if pendingAutoCheck and (os.clock() - pendingAutoCheck.at) > 3 then
+if state.turnToken == pendingAutoCheck.token and #state.myHand == pendingAutoCheck.count then
+autoFailCount = autoFailCount + 1
+lastAutoToken = nil
+if autoFailCount >= 5 then
+autoEnabled = false
+autoBtn.BackgroundColor3 = Color3.fromRGB(90, 95, 120)
+outLabel.Text = "⚠ فشل متكرر - توقف AUTO (اضغطه من جديد)"
+else
+outLabel.Text = "⚠ ما نجحت - رح أعيد المحاولة..."
+end
+else
+autoFailCount = 0
+end
+pendingAutoCheck = nil
+end
+end
+
+--=====================  التقاط [IN] من FourColorsRemote  =====================
+local function handleFC(action, ...)
+local pack = table.pack(...)
+if action == "UpdateGame" or action == "ForceSync" then
+local gameState = pack[1]
+local hand = pack[2]
+applyGameState(gameState, hand)
+if not initialTop and state.topCard then
+initialTop = state.topCard
+end
+updateUI()
+pcall(resolveProbe)
+pcall(resolveColor)
+tryAuto()
+elseif action == "CardPlayed" then
+local name = pack[1]
+local card = pack[2]
+local chosen = pack[3]
+markPlayed(card)
+if type(card) == "table" and isWildCard(card) and type(chosen) == "string" then
+state.currentColor = normColor(chosen)
+end
+outLabel.Text = "▶ " .. tostring(name) .. " لعب " .. formatCard(card)
+updateUI()
+elseif action == "RoundStart" then
+resetSeen()
+state.ended = false
+turnBar.Text = "بدأت جولة جديدة!"
+updateUI()
+elseif action == "GameEnd" then
+state.ended = true
+local reason = tostring(pack[1] or "")
+updateUI()
+local winners = pack[2]
+local wtxt = ""
+if type(winners) == "table" then
+local names = {}
+for _, w in ipairs(winners) do
+names[#names + 1] = tostring(type(w) == "table" and (w.name or "?") or w)
+end
+if #names > 0 then
+wtxt = " | الفائز: " .. table.concat(names, ", ")
+end
+end
+turnBar.Text = "انتهت: " .. reason .. wtxt
+elseif action == "ShowGameUI" then
+state.gameStarted = true
+elseif action == "HideGameUI" then
+state.gameStarted = false
+elseif action == "VerifyCardCount" then
+-- السيرفر بيتأكد من عدد كروتك (ما منرد)
+end
+end
+
+local function hookFCRemote(remote)
+pcall(function()
+remote.OnClientEvent:Connect(function(...)
+pcall(handleFC, ...)
+end)
+end)
+end
+
+--=====================  خطاف OUT آمن (للتعلّم)  =====================
+local oldNamecall
+local oldIndex
+
+local function isFCRemote(self)
+return typeof(self) == "Instance" and self.Name == "FourColorsRemote"
+end
+
+local function hookBody(self, ...)
+local okM, method = pcall(getnamecallmethod)
+if not okM or not method then
+return table.pack(oldNamecall(self, ...))
+end
+if not ourCall and (method == "FireServer" or method == "InvokeServer")
+and typeof(self) == "Instance" then
+local pack = table.pack(...)
+local results = table.pack(oldNamecall(self, ...))
+local rname = self.Name
+pcall(tryLearn, method, pack, rname)
+pcall(function()
+outLabel.Text = "OUT " .. rname .. ":" .. method .. "(" .. trunc(tostring(pack[1]), 30) .. ")"
+end)
+return results
+end
+return table.pack(oldNamecall(self, ...))
+end
+
+local function spyHook(self, ...)
+local ok, res = pcall(hookBody, self, ...)
+if ok then
+return table.unpack(res, 1, res.n)
+end
+error(res, 0)
+end
+
+local wrapCache = setmetatable({}, { __mode = "k" })
+
+local function indexHook(self, key)
+local result = oldIndex(self, key)
+if key ~= "FireServer" and key ~= "InvokeServer" then return result end
+if type(result) ~= "function" then return result end
+if ourCall then return result end
+if typeof(self) ~= "Instance" then return result end
+
+local cache = wrapCache[self]
+if not cache then
+cache = {}
+wrapCache[self] = cache
+end
+if cache[key] then return cache[key] end
+
+local rawFn = result
+local methodKey = key
+local rname = self.Name
+local wrapped = (type(newcclosure) == "function" and newcclosure or function(f) return f end)(function(...)
+local pack = table.pack(...)
+local ok, res = pcall(function()
+return table.pack(rawFn(table.unpack(pack, 1, pack.n)))
+end)
+if not ok then error(res, 0) end
+pcall(tryLearn, methodKey, pack, rname)
+pcall(function()
+outLabel.Text = "OUT " .. rname .. ":" .. methodKey .. "(" .. trunc(tostring(pack[1]), 30) .. ")"
+end)
+return table.unpack(res, 1, res.n)
+end)
+cache[key] = wrapped
+return wrapped
+end
+
+--=====================  تركيب الخطافات + إيجاد الريموت  =====================
+local okMt, mt = pcall(getrawmetatable, game)
+if okMt and mt then
+oldNamecall = mt.__namecall
+oldIndex = mt.__index
+end
+
+local hookOk, hookErr = pcall(function()
+if type(hookmetamethod) == "function" then
+local wrap = (type(newcclosure) == "function" and newcclosure or function(f) return f end)
+local ret = hookmetamethod(game, "__namecall", wrap(spyHook))
+if type(ret) == "function" then oldNamecall = ret end
+local retI = hookmetamethod(game, "__index", wrap(indexHook))
+if type(retI) == "function" then oldIndex = retI end
+elseif okMt and mt then
+if type(oldNamecall) ~= "function" then error("no __namecall") end
+if type(getreadonly) == "function" and getreadonly() then setreadonly(mt, false) end
+mt.__namecall = spyHook
+if type(setreadonly) == "function" then setreadonly(mt, true) end
+else
+error("no hookmetamethod / getrawmetatable")
+end
+end)
+
+-- إيجاد FourColorsRemote
+pcall(function()
+local actions = game.ReplicatedStorage:FindFirstChild("Assets")
+and game.ReplicatedStorage.Assets:FindFirstChild("Actions")
+if actions then
+local folder = actions:FindFirstChild("Four Colors Game")
+if folder then
+remoteRef = folder:FindFirstChild("FourColorsRemote")
+end
+end
+if not remoteRef then
+remoteRef = game.ReplicatedStorage:FindFirstChild("FourColorsRemote", true)
+end
+if remoteRef then
+hookFCRemote(remoteRef)
+end
+end)
+
+--=====================  الأزرار  =====================
+autoBtn.Activated:Connect(function()
+autoEnabled = not autoEnabled
+autoFailCount = 0
+autoBtn.BackgroundColor3 = autoEnabled and Color3.fromRGB(60, 170, 90) or Color3.fromRGB(90, 95, 120)
+lastAutoToken = nil
+if autoEnabled then tryAuto() end
+end)
+
+-- السهم: يخفي الواجهة (يرفعها) / يرجع ينزلها
+local collapsed = false
+arrowBtn.Activated:Connect(function()
+collapsed = not collapsed
+-- يخفي/يظهر كل المحتوى تحت شريط العنوان
+for _, ch in ipairs(main:GetChildren()) do
+if ch:IsA("GuiObject") and ch ~= titleBar then
+ch.Visible = not collapsed
+end
+end
+arrowBtn.Text = collapsed and "▼" or "▲"
+main.Size = collapsed and UDim2.new(0, 252, 0, 32) or UDim2.new(0, 252, 0, 336)
+clampMain()
+end)
+
+--=====================  بدء  =====================
+clampMain()
+task.delay(0.5, clampMain)   -- إعادة ضبط بعد ما تجهز الشاشة
+updateUI()
+if remoteRef then
+turnBar.Text = "✅ جاهز - ادخل طاولة Four Colors"
+else
+turnBar.Text = "⚠ ما لقيت FourColorsRemote!"
+statusLabel.Text = "تأكد إنك بنفس اللعبة"
+end
+
+pcall(function()
+game:GetService("StarterGui"):SetCore("SendNotification", {
+Title = "Auto UNO",
+Text = remoteRef and "تم التحميل" or "الريموت غير موجود",
+Duration = 4,
+})
+end)
