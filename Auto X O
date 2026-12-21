@@ -1,0 +1,825 @@
+--[[
+    ═══ XO AUTO v3 — العين الحدثية ═══
+    بيراقب كل تغيّر باللعبة (أحداث مباشرة) — ما بيفوته ولا علامة!
+    شغّله → اضغط تشغيل → يقعد + يلعب بدوره بذكاء Minimax
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local guiParent = (type(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+
+pcall(function()
+for _, g in ipairs(guiParent:GetChildren()) do
+local n = string.lower(g.Name or "")
+if g:IsA("ScreenGui") and string.find(n, "xo", 1, true) then
+g:Destroy()
+end
+end
+end)
+
+local alive = true
+local autoEnabled = false
+
+-- ═══════════════ الحالة ═══════════════
+local actLog, resultLog = "—", ""
+local lastSitTry, lastMoveAt = 0, 0
+local actedSig = ""
+local rejectStreak = 0
+
+-- حالة اللوحة بالأحداث: 0 فاضية، 1 أنا، 2 الخصم
+local boardState = { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+local gridMap = { 1, 2, 3, 4, 5, 6, 7, 8, 9 }
+local detToGrid = {}
+local gridBuilt = false
+local imFirst = nil
+local myClick = nil
+local gameResult = nil
+local changeCount = 0
+local detAlive = false
+local burstCount, burstAt = 0, 0
+
+-- ═══════════════ كشف اللوحة والخلايا ═══════════════
+local function getBoard()
+local char = LocalPlayer and LocalPlayer.Character
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+if not hrp then return nil end
+local best, bestD = nil, 80
+pcall(function()
+local map = workspace:FindFirstChild("Map")
+local games = map and map:FindFirstChild("Games")
+if not games then return end
+local holder
+for _, ch in ipairs(games:GetChildren()) do
+local ln = string.lower(ch.Name)
+if string.find(ln, "tic", 1, true) and string.find(ln, "tac", 1, true) then
+holder = ch
+break
+end
+end
+if not holder then return end
+for _, b in ipairs(holder:GetChildren()) do
+local part = b:FindFirstChildWhichIsA("BasePart", true)
+if part then
+local d = (part.Position - hrp.Position).Magnitude
+if d < bestD then best, bestD = b, d end
+end
+end
+end)
+return best
+end
+
+local function getCells(b)
+local cells = {}
+pcall(function()
+local model
+for _, ch in ipairs(b:GetChildren()) do
+if string.lower(ch.Name) == "model" then model = ch break end
+end
+model = model or b
+for _, ch in ipairs(model:GetDescendants()) do
+local ln = string.lower(ch.Name)
+local num = tonumber(string.match(ln, "(%d+)"))
+if num and num >= 1 and num <= 9 and not cells[num]
+and string.find(ln, "detector", 1, true) then
+local cd = ch:FindFirstChildWhichIsA("ClickDetector", true)
+local part = ch:IsA("BasePart") and ch or ch:FindFirstChildWhichIsA("BasePart", true)
+if cd and part then
+cells[num] = { det = ch, cd = cd, pos = part.Position, part = part }
+end
+end
+end
+end)
+local n = 0
+for i = 1, 9 do if cells[i] then n = n + 1 end end
+return (n > 0) and cells or nil
+end
+
+local function buildGridMap(cells)
+local list = {}
+for i, c in pairs(cells) do list[#list + 1] = { i = i, pos = c.pos } end
+if #list ~= 9 then return end
+local function cluster(vals)
+table.sort(vals)
+local gaps = {}
+for k = 1, #vals - 1 do gaps[k] = { k = k, g = vals[k + 1] - vals[k] } end
+table.sort(gaps, function(a, b) return a.g > b.g end)
+local cut1, cut2 = gaps[1].k, (gaps[2] and gaps[2].k) or gaps[1].k
+if cut2 < cut1 then cut1, cut2 = cut2, cut1 end
+return { cut1, cut2 }
+end
+local xs, zs = {}, {}
+for _, e in ipairs(list) do xs[#xs + 1] = e.pos.X zs[#zs + 1] = e.pos.Z end
+local xc, zc = cluster(xs), cluster(zs)
+local xsSorted, zsSorted = {}, {}
+for k, v in ipairs(xs) do xsSorted[k] = v end
+for k, v in ipairs(zs) do zsSorted[k] = v end
+table.sort(xsSorted)
+table.sort(zsSorted)
+local xEdge = { (xsSorted[xc[1]] + xsSorted[xc[1] + 1]) / 2, (xsSorted[xc[2]] + xsSorted[xc[2] + 1]) / 2 }
+local zEdge = { (zsSorted[zc[1]] + zsSorted[zc[1] + 1]) / 2, (zsSorted[zc[2]] + zsSorted[zc[2] + 1]) / 2 }
+local function bandOf(v, edges)
+if v <= edges[1] then return 1 end
+if v <= edges[2] then return 2 end
+return 3
+end
+for _, e in ipairs(list) do
+local r = bandOf(e.pos.Z, zEdge)
+local c = bandOf(e.pos.X, xEdge)
+gridMap[(r - 1) * 3 + c] = e.i
+end
+for g = 1, 9 do
+detToGrid[gridMap[g]] = g
+end
+gridBuilt = true
+end
+
+-- ═══════════════ العين الحدثية ═══════════════
+-- كل تغيّر باللعبة = معلومة مباشرة — لا اعتماد على التخمين!
+local function inTree(inst, root)
+local ok, res = pcall(function()
+return inst == root or inst:IsDescendantOf(root)
+end)
+return ok and res
+end
+
+local function cellFor(inst, cells)
+-- ① ضمن شجرة خلية
+for j = 1, 9 do
+local c = cells[j]
+if c and (inTree(inst, c.det) or inTree(inst, c.part)) then
+return j
+end
+end
+-- ② اسم فيه رقم خلية
+pcall(function()
+local num = tonumber(string.match(string.lower(inst.Name or ""), "(%d+)"))
+if num and num >= 1 and num <= 9 then
+return num
+end
+end)
+-- ③ جزء قرب مركز خلية
+local pos
+pcall(function()
+if inst:IsA("BasePart") then
+pos = inst.Position
+elseif inst.Parent and inst.Parent:IsA("BasePart") then
+pos = inst.Parent.Position
+end
+end)
+if pos then
+local bestJ, bestD = nil, 5
+for j = 1, 9 do
+local c = cells[j]
+if c and c.pos then
+local d = (c.pos - pos).Magnitude
+if d < bestD then bestD, bestJ = d, j end
+end
+end
+if bestJ then return bestJ end
+end
+return nil
+end
+
+local function noteChange(inst, prop, cells)
+changeCount = changeCount + 1
+-- عاصفة تغييرات = مسح اللوحة (لعبة جديدة)
+local now = os.clock()
+if now - burstAt > 1.2 then
+burstCount = 0
+burstAt = now
+end
+burstCount = burstCount + 1
+if burstCount >= 6 then
+burstCount = 0
+for j = 1, 9 do
+boardState[j] = 0
+end
+gameResult = nil
+myClick = nil
+imFirst = nil
+rejectStreak = 0
+return
+end
+
+local i = cellFor(inst, cells)
+if not i then return end
+detAlive = true
+
+if prop == "Removing" then
+-- اختفاء كائن بالخلية — هل كانت علامة؟ نعتبرها مسح لهذه الخلية
+boardState[detToGrid[i] or i] = 0
+return
+end
+
+local marked
+if prop == "Added" then
+-- كائن جديد: هل هو علامة؟ (غير أجزاء اللعبة الثابتة)
+local n = string.lower(inst.Name or "")
+if string.find(n, "detector", 1, true) or string.find(n, "base", 1, true)
+or string.find(n, "grid", 1, true) then
+marked = nil -- لا تغيير
+else
+marked = true
+end
+elseif prop == "Transparency" then
+local t = 0
+pcall(function() t = inst.Transparency end)
+marked = (t < 0.95)
+elseif prop == "Visible" then
+marked = (inst.Visible == true)
+elseif prop == "Image" then
+marked = ((inst.Image or "") ~= "")
+elseif prop == "Text" then
+local t = inst.Text or ""
+marked = (t ~= "" and t ~= " " and t ~= "·")
+else
+-- Color / BrickColor / Material / Texture / BackgroundColor3 / Rotation / Size...
+marked = true
+end
+
+if marked == nil then return end
+
+local g = detToGrid[i] or i
+if not marked then
+boardState[g] = 0
+return
+end
+
+-- ملكية العلامة: التوقيت الدقيق مع ضغطي!
+local owner
+if myClick and myClick.idx == i and (os.clock() - myClick.t) < 3 then
+owner = 1
+else
+owner = 2
+end
+boardState[g] = owner
+end
+
+local function watchBoard(b, cells)
+local function hookInst(inst, depth)
+pcall(function()
+inst.Changed:Connect(function(prop)
+noteChange(inst, prop, cells)
+end)
+end)
+if depth < 5 then
+for _, ch in ipairs(inst:GetChildren()) do
+hookInst(ch, depth + 1)
+end
+end
+end
+pcall(function()
+hookInst(b, 0)
+b.DescendantAdded:Connect(function(d)
+noteChange(d, "Added", cells)
+hookInst(d, 4)
+end)
+b.DescendantRemoving:Connect(function(d)
+noteChange(d, "Removing", cells)
+end)
+end)
+end
+
+-- ═══════════════ Minimax ═══════════════
+local LINES = {
+{ 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 },
+{ 1, 4, 7 }, { 2, 5, 8 }, { 3, 6, 9 },
+{ 1, 5, 9 }, { 3, 5, 7 },
+}
+
+local function winnerOf(b)
+for _, L in ipairs(LINES) do
+if b[L[1]] ~= 0 and b[L[1]] == b[L[2]] and b[L[2]] == b[L[3]] then
+return b[L[1]]
+end
+end
+for i = 1, 9 do
+if b[i] == 0 then return nil end
+end
+return 0
+end
+
+local ORDER = { 5, 1, 3, 7, 9, 2, 4, 6, 8 }
+
+local function minimax(b, player, depth)
+local w = winnerOf(b)
+if w == 1 then return 10 - depth, nil end
+if w == 2 then return depth - 10, nil end
+if w == 0 then return 0, nil end
+local best, move = (player == 1) and -999 or 999, nil
+for _, k in ipairs(ORDER) do
+if b[k] == 0 then
+b[k] = player
+local sc = minimax(b, 3 - player, depth + 1)
+b[k] = 0
+if player == 1 then
+if sc > best then best, move = sc, k end
+else
+if sc < best then best, move = sc, k end
+end
+end
+end
+return best, move
+end
+
+local function bestMove()
+local b = {}
+for i = 1, 9 do b[i] = boardState[i] end
+local _, move = minimax(b, 1, 0)
+return move
+end
+
+-- ═══════════════ القعدة ═══════════════
+local function isSeated()
+local char = LocalPlayer and LocalPlayer.Character
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+return (hum and hum.Sit) and true or false
+end
+
+local function seatedCount(b)
+local n = 0
+pcall(function()
+for _, ch in ipairs(b:GetDescendants()) do
+if ch:IsA("Seat") and ch.Occupant then n = n + 1 end
+end
+end)
+return n
+end
+
+local function trySit()
+local b = getBoard()
+if not b then actLog = "⚠ اقرب لطاولة X O" return false end
+local char = LocalPlayer and LocalPlayer.Character
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+if not (hum and hrp) then return false end
+local seats = {}
+pcall(function()
+for _, ch in ipairs(b:GetDescendants()) do
+if ch:IsA("Seat") and not ch.Disabled
+and (ch.Position - hrp.Position).Magnitude < 50 then
+seats[#seats + 1] = ch
+end
+end
+end)
+if #seats == 0 then actLog = "⚠ ما في كراسي قريبة" return false end
+for _, seat in ipairs(seats) do
+if not seat.Occupant then
+pcall(function()
+local prompt = seat:FindFirstChildWhichIsA("ProximityPrompt")
+if prompt then
+if type(fireproximityprompt) == "function" then
+fireproximityprompt(prompt)
+else
+prompt:InputHoldBegin()
+task.wait(0.1)
+prompt:InputHoldEnd()
+end
+end
+end)
+task.wait(0.4)
+if not (seat.Occupant == hum or hum.SeatPart == seat) then
+pcall(function() seat:Sit(hum) end)
+task.wait(0.5)
+end
+if seat.Occupant == hum or hum.SeatPart == seat or hum.Sit then
+actLog = "💺 قعدت ✓"
+return true
+end
+end
+end
+actLog = "⚠ ما قعدت"
+return false
+end
+
+-- ═══════════════ تنفيذ الحركة ═══════════════
+local function doMove()
+local b = getBoard()
+if not b then return false end
+local cells = getCells(b)
+if not cells then return false end
+if not gridBuilt then buildGridMap(cells) end
+local cellIdx = bestMove()
+if not cellIdx then return false end
+local target = gridMap[cellIdx] or cellIdx
+local c = cells[target]
+if not c then return false end
+if type(fireclickdetector) ~= "function" then return false end
+local ok = pcall(fireclickdetector, c.cd)
+if ok then
+local cnt = 0
+for j = 1, 9 do
+if boardState[j] ~= 0 then cnt = cnt + 1 end
+end
+myClick = { idx = target, t = os.clock(), count = cnt }
+actLog = "⚔️ ضغطت على #" .. tostring(target)
+return true
+end
+return false
+end
+
+-- ═══════════════ الواجهة ═══════════════
+local COL = {
+bg     = Color3.fromRGB(18, 20, 30),
+title  = Color3.fromRGB(26, 29, 42),
+panel  = Color3.fromRGB(28, 32, 46),
+panel2 = Color3.fromRGB(33, 38, 54),
+stroke = Color3.fromRGB(52, 58, 80),
+text   = Color3.fromRGB(228, 231, 242),
+muted  = Color3.fromRGB(148, 154, 175),
+green  = Color3.fromRGB(72, 190, 115),
+greenD = Color3.fromRGB(46, 130, 80),
+red    = Color3.fromRGB(226, 95, 95),
+blue   = Color3.fromRGB(86, 150, 230),
+gold   = Color3.fromRGB(235, 200, 105),
+}
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "XO_AUTO"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 998
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = guiParent
+screenGui.Destroying:Connect(function() alive = false end)
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 252, 0, 332)
+main.Position = UDim2.new(0, 12, 0, 12)
+main.BackgroundColor3 = COL.bg
+main.BorderSizePixel = 0
+main.Parent = screenGui
+do
+local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 12) c.Parent = main
+local s = Instance.new("UIStroke") s.Color = COL.stroke s.Thickness = 1.5 s.Parent = main
+end
+
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 32)
+titleBar.BackgroundColor3 = COL.title
+titleBar.BorderSizePixel = 0
+titleBar.ClipsDescendants = false
+titleBar.Parent = main
+do
+local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 12) c.Parent = titleBar
+local f = Instance.new("Frame")
+f.AnchorPoint = Vector2.new(0, 1)
+f.Position = UDim2.new(0, 0, 1, 0)
+f.Size = UDim2.new(1, 0, 0, 12)
+f.BackgroundColor3 = COL.title
+f.BorderSizePixel = 0
+f.Parent = titleBar
+local g = Instance.new("UIGradient")
+g.Color = ColorSequence.new(Color3.fromRGB(40, 46, 66), Color3.fromRGB(26, 29, 42))
+g.Parent = titleBar
+end
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(0, 170, 1, 0)
+titleLabel.Position = UDim2.new(0, 10, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "⚔️  X O AUTO"
+titleLabel.TextColor3 = COL.text
+titleLabel.TextSize = 13
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = titleBar
+
+local lastPress = {}
+local function press(btn, fn)
+local function fire()
+local now = os.clock()
+if lastPress[btn] and (now - lastPress[btn]) < 0.2 then return end
+lastPress[btn] = now
+pcall(fn)
+end
+btn.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.Touch
+or input.UserInputType == Enum.UserInputType.MouseButton1 then
+fire()
+end
+end)
+btn.Activated:Connect(fire)
+btn.MouseButton1Click:Connect(fire)
+end
+
+local function makeBtn(parent, text, size, pos, bg, txtColor, textSize)
+local btn = Instance.new("TextButton")
+btn.Size = size
+btn.Position = pos
+btn.BackgroundColor3 = bg
+btn.Text = text
+btn.TextColor3 = txtColor or COL.text
+btn.TextSize = textSize or 11
+btn.Font = Enum.Font.GothamBold
+btn.BorderSizePixel = 0
+btn.AutoButtonColor = true
+btn.Active = true
+btn.ZIndex = 20
+btn.Parent = parent
+local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 8) c.Parent = btn
+return btn
+end
+
+local arrowBtn = makeBtn(titleBar, "▼", UDim2.new(0, 28, 0, 24), UDim2.new(1, -34, 0, 4), COL.panel2, COL.muted, 10)
+local autoBtn = makeBtn(titleBar, "▶  تشغيل اللعب التلقائي",
+UDim2.new(0, 236, 0, 42), UDim2.new(0, 8, 0, 40), COL.panel2, COL.text, 13)
+do
+local g = Instance.new("UIGradient")
+g.Color = ColorSequence.new(Color3.fromRGB(42, 48, 68), Color3.fromRGB(32, 37, 54))
+g.Parent = autoBtn
+end
+local autoStroke = Instance.new("UIStroke")
+autoStroke.Color = COL.stroke
+autoStroke.Thickness = 1.4
+autoStroke.Parent = autoBtn
+
+local sitBtn = makeBtn(titleBar, "💺  اقعد بالطاولة", UDim2.new(0, 236, 0, 32), UDim2.new(0, 8, 0, 88), COL.panel2, COL.text, 11)
+
+local boardPanel = Instance.new("Frame")
+boardPanel.Size = UDim2.new(0, 236, 0, 140)
+boardPanel.Position = UDim2.new(0, 8, 0, 126)
+boardPanel.BackgroundColor3 = COL.panel
+boardPanel.BorderSizePixel = 0
+boardPanel.Parent = main
+do
+local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 8) c.Parent = boardPanel
+local s = Instance.new("UIStroke") s.Color = COL.stroke s.Thickness = 1 s.Transparency = 0.5 s.Parent = boardPanel
+end
+
+local cellLabels = {}
+for r = 1, 3 do
+for c = 1, 3 do
+local idx = (r - 1) * 3 + c
+local lbl = Instance.new("TextLabel")
+lbl.Size = UDim2.new(0, 72, 0, 40)
+lbl.Position = UDim2.new(0, 6 + (c - 1) * 76, 0, 6 + (r - 1) * 44)
+lbl.BackgroundColor3 = COL.panel2
+lbl.Text = "·"
+lbl.TextColor3 = COL.muted
+lbl.TextSize = 20
+lbl.Font = Enum.Font.GothamBold
+lbl.BorderSizePixel = 0
+lbl.Parent = boardPanel
+local cr = Instance.new("UICorner") cr.CornerRadius = UDim.new(0, 6) cr.Parent = lbl
+cellLabels[idx] = lbl
+end
+end
+
+local function addLine(y, h, size, color, text)
+local lbl = Instance.new("TextLabel")
+lbl.Size = UDim2.new(0, 236, 0, h)
+lbl.Position = UDim2.new(0, 8, 0, y)
+lbl.BackgroundTransparency = 1
+lbl.Text = text
+lbl.TextColor3 = color
+lbl.TextSize = size
+lbl.Font = Enum.Font.Gotham
+lbl.TextWrapped = true
+lbl.TextXAlignment = Enum.TextXAlignment.Left
+lbl.TextYAlignment = Enum.TextYAlignment.Center
+lbl.Parent = main
+return lbl
+end
+
+local statusLabel = addLine(270, 22, 11, COL.text, "جاهز — اضغط تشغيل")
+local resultLabel = addLine(294, 32, 11, COL.gold, "")
+
+local updateUI
+
+function updateUI()
+pcall(function()
+for i = 1, 9 do
+local lbl = cellLabels[i]
+local v = boardState[i]
+if v == 1 then
+lbl.Text = "X"
+lbl.TextColor3 = COL.red
+elseif v == 2 then
+lbl.Text = "O"
+lbl.TextColor3 = COL.blue
+else
+lbl.Text = "·"
+lbl.TextColor3 = COL.muted
+end
+end
+resultLabel.Text = resultLog .. "  (👁 " .. tostring(changeCount) .. ")"
+if autoEnabled then
+autoBtn.Text = "⏸  إيقاف اللعب التلقائي"
+autoBtn.BackgroundColor3 = COL.greenD
+autoStroke.Color = COL.green
+else
+autoBtn.Text = "▶  تشغيل اللعب التلقائي"
+autoBtn.BackgroundColor3 = COL.panel2
+autoStroke.Color = COL.stroke
+end
+end)
+end
+
+-- ═══════════════ الأزرار ═══════════════
+press(autoBtn, function()
+autoEnabled = not autoEnabled
+lastMoveAt = 0
+resultLog = autoEnabled and "✅ شغّال!" or "⏸ تم الإيقاف"
+updateUI()
+end)
+
+press(sitBtn, function()
+trySit()
+statusLabel.Text = "الحالة: " .. actLog
+updateUI()
+end)
+
+local collapsed = false
+press(arrowBtn, function()
+collapsed = not collapsed
+for _, ch in ipairs(main:GetChildren()) do
+if ch:IsA("GuiObject") and ch ~= titleBar then
+ch.Visible = not collapsed
+end
+end
+for _, b in ipairs({ autoBtn, sitBtn }) do
+b.Visible = not collapsed
+end
+arrowBtn.Text = collapsed and "▲" or "▼"
+main.Size = collapsed and UDim2.new(0, 252, 0, 34) or UDim2.new(0, 252, 0, 332)
+end)
+
+-- ═══════════════ سحب + حدود الشاشة ═══════════════
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = main
+
+local function clampMain()
+local vp = screenGui.AbsoluteSize
+if vp.X <= 0 or vp.Y <= 0 then return end
+local s = math.max(0.5, math.min(1, (vp.Y - 24) / 332, (vp.X - 24) / 252))
+uiScale.Scale = s
+local w, h = 252 * s, main.Size.Y.Offset * s
+main.Position = UDim2.new(
+0, math.clamp(main.Position.X.Offset, 0, math.max(0, vp.X - w)),
+0, math.clamp(main.Position.Y.Offset, 0, math.max(0, vp.Y - h))
+)
+end
+
+local dragging, dragStart, startPos
+local function touchOnButton(pos)
+for _, b in ipairs({ autoBtn, sitBtn, arrowBtn }) do
+local p, sz = b.AbsolutePosition, b.AbsoluteSize
+if pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y then
+return true
+end
+end
+return false
+end
+
+titleBar.InputBegan:Connect(function(input)
+if input.UserInputType == Enum.UserInputType.MouseButton1
+or input.UserInputType == Enum.UserInputType.Touch then
+if touchOnButton(input.Position) then return end
+dragging = true
+dragStart = input.Position
+startPos = main.Position
+input.Changed:Connect(function()
+if input.UserInputState == Enum.UserInputState.End then
+dragging = false
+clampMain()
+end
+end)
+end
+end)
+UserInputService.InputChanged:Connect(function(input)
+if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+or input.UserInputType == Enum.UserInputType.Touch) then
+local delta = input.Position - dragStart
+local vp = screenGui.AbsoluteSize
+local w, h = 252 * uiScale.Scale, main.Size.Y.Offset * uiScale.Scale
+main.Position = UDim2.new(
+0, math.clamp(startPos.X.Offset + delta.X, 0, math.max(0, vp.X - w)),
+0, math.clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, vp.Y - h))
+)
+end
+end)
+
+-- ═══════════════ الحلقة ═══════════════
+local watchArmed = false
+
+task.spawn(function()
+while alive do
+xpcall(function()
+local b = getBoard()
+local cells = b and getCells(b)
+if cells and not gridBuilt then buildGridMap(cells) end
+if cells and not watchArmed then
+watchBoard(b, cells)
+watchArmed = true
+actLog = "👁 المراقبة مفعّلة"
+end
+
+-- نهاية اللعبة؟
+local w = winnerOf(boardState)
+if w ~= nil then
+if w == 1 then
+resultLog = "🎉🎉 ربحت!"
+elseif w == 2 then
+resultLog = "😅 خسرت"
+else
+resultLog = "🤝 تعادل!"
+end
+statusLabel.Text = "الحالة: انتهت — بانتظار لعبة جديدة"
+updateUI()
+return
+end
+
+if not autoEnabled then
+updateUI()
+return
+end
+
+if not cells then
+statusLabel.Text = "الحالة: ⚠ اقرب من طاولة X O"
+return
+end
+
+-- قعدة تلقائية
+if not isSeated() and (os.clock() - lastSitTry) > 5 then
+lastSitTry = os.clock()
+trySit()
+statusLabel.Text = "الحالة: " .. actLog
+return
+end
+
+-- اللعبة شغالة؟ (خصم جالس أو علامات)
+local total = 0
+for j = 1, 9 do
+if boardState[j] ~= 0 then total = total + 1 end
+end
+if seatedCount(b) < 2 and total == 0 then
+statusLabel.Text = "الحالة: 🧍 بانتظار خصم..."
+updateUI()
+return
+end
+
+-- تحقق: هل انقبلت حركتي؟ — كل نتيجة بتعرفنا مين بدأ!
+if myClick and (os.clock() - myClick.t) > 2.5 then
+local g = detToGrid[myClick.idx] or myClick.idx
+if boardState[g] ~= 0 then
+-- ✅ انقبلت
+if imFirst == nil then
+imFirst = ((myClick.count or 0) % 2 == 0)
+end
+rejectStreak = 0
+else
+-- ❌ انرفضت
+rejectStreak = rejectStreak + 1
+if imFirst == nil and detAlive then
+imFirst = ((myClick.count or 0) % 2 == 1)
+elseif rejectStreak >= 3 then
+imFirst = nil
+rejectStreak = 0
+end
+actLog = "⚠ الحركة ما انقبلت"
+actedSig = ""
+end
+myClick = nil
+end
+
+-- هل دورّي؟
+local myTurn
+if imFirst == nil then
+-- مجهول: ضغطة استكشافية كل 4 ثوانٍ
+myTurn = (os.clock() - lastMoveAt) > 4
+else
+-- القاعدة الذهبية: التناوب — الزوجي/الفردي
+myTurn = ((total % 2 == 0) == imFirst)
+end
+
+if myTurn then
+statusLabel.Text = "الحالة: ▶▶ دورك! بيفكّر..."
+local sig = table.concat(boardState, "")
+if sig ~= actedSig and (os.clock() - lastMoveAt) > 1.2 then
+actedSig = sig
+lastMoveAt = os.clock()
+task.wait(0.6 + math.random() * 0.9)
+doMove()
+statusLabel.Text = "الحالة: " .. actLog
+end
+else
+statusLabel.Text = "الحالة: ⏳ دور الخصم..."
+end
+updateUI()
+end, function() end)
+task.wait(0.7)
+end
+end)
+
+clampMain()
+task.delay(0.5, clampMain)
+updateUI()
+
+pcall(function()
+game:GetService("StarterGui"):SetCore("SendNotification", {
+Title = "XO Auto v3",
+Text = "العين الحدثية — بيراقب كل تغيير!",
+Duration = 4,
+})
+end)
