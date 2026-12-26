@@ -20,7 +20,6 @@ local speed=2
 local speeds={{name='بطيء',press=.12,gap=.16},{name='عادي',press=.07,gap=.08},{name='سريع',press=.05,gap=.05},{name='سريع جداً',press=.025,gap=.025}}
 local msg='اضغط تشغيل وانتظر دورك'
 local prefixDisplay='—'
-local reverse=false
 local used={}
 local function bind(sig,fn) local c=sig:Connect(fn);cons[#cons+1]=c;return c end
 local function path(root,...)
@@ -78,10 +77,10 @@ local function readPrefix(hud)
                     local t=safeText(obj)
                     if t and shown(obj) and not leaving(obj,face) and norm(t)~='' then texts[#texts+1]=norm(t) end
                 end
-                if #texts>1 then return nil,'البلاطة تحتوي نصوصاً متعددة؛ استخدم الإدخال اليدوي' end
+                if #texts>1 then return nil,'البلاطة تحتوي نصوصاً متعددة؛ تعذرت قراءة الحروف' end
                 if #texts==1 then
                     local t=texts[1]
-                    if not t:match('^[\216-\219\128-\191]+$') then return nil,'نص الحروف غير واضح؛ استخدم الإدخال اليدوي' end
+                    if not t:match('^[\216-\219\128-\191]+$') then return nil,'نص الحروف غير واضح' end
                     local pos=face:IsA('GuiObject') and face.AbsolutePosition.X or tile.AbsolutePosition.X
                     items[#items+1]={text=t,x=pos}
                 end
@@ -89,7 +88,7 @@ local function readPrefix(hud)
         end
     end
     if #items==0 then return nil,'بانتظار ظهور الحروف' end
-    table.sort(items,function(a,b) if reverse then return a.x<b.x else return a.x>b.x end end)
+    table.sort(items,function(a,b) return a.x>b.x end)
     local parts={};for _,v in ipairs(items) do parts[#parts+1]=v.text end
     return table.concat(parts)
 end
@@ -164,7 +163,7 @@ local function choose(pre,keys)
     end
     if matched>0 and missing>0 then return nil,nil,nil,'وجدت كلمات لكن زر «'..tostring(firstMissing)..'» غير ظاهر' end
     if matched>0 then return nil,nil,nil,'وجدت كلمات لكن لا يمكن كتابتها بالحروف المطلوبة' end
-    return nil,nil,nil,'لا توجد مطابقة لـ «'..pre..'»؛ جرّب الاتجاه الآخر'
+    return nil,nil,nil,'لا توجد مطابقة لـ «'..pre..'»؛ تحقق من الحروف الظاهرة'
 end
 local function dispatch(sig,input)
     if type(firesignal)=='function' then local ok=pcall(firesignal,sig,input,false);if ok then return true end end
@@ -187,7 +186,7 @@ end
 local function make(class,props,parent) local o=Instance.new(class);for k,v in pairs(props) do o[k]=v end;o.Parent=parent;return o end
 local function corner(o,r) make('UICorner',{CornerRadius=UDim.new(0,r)},o) end
 local gui=make('ScreenGui',{Name='LynexClassic',ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2100},nil)
-local panel=make('Frame',{Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(330,305),BackgroundColor3=Color3.fromRGB(17,12,25),BorderSizePixel=0,Active=true},gui);corner(panel,14)
+local panel=make('Frame',{Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(330,200),BackgroundColor3=Color3.fromRGB(17,12,25),BorderSizePixel=0,Active=true},gui);corner(panel,14)
 make('UIStroke',{Color=Color3.fromRGB(91,58,121)},panel)
 local scale=make('UIScale',{},panel)
 local function button(parent,text,x,y,w,h)
@@ -203,12 +202,8 @@ local minimize=button(header,'—',48,6,32,30)
 local toggle=button(panel,'تشغيل',12,47,306,35)
 local prefLabel=label('الحروف: —',12,85,306,25)
 local statusLabel=label(msg,12,110,306,40)
-local manual=make('TextBox',{Position=UDim2.fromOffset(12,154),Size=UDim2.fromOffset(205,34),PlaceholderText='حروف يدوية (اتركه فارغاً للتلقائي)',Text='',TextSize=12,TextColor3=Color3.new(1,1,1),PlaceholderColor3=Color3.fromRGB(186,169,197),Font=Enum.Font.Gotham,ClearTextOnFocus=false,BackgroundColor3=Color3.fromRGB(45,34,57),BorderSizePixel=0},panel);corner(manual,8)
-local direction=button(panel,'الاتجاه: ←',222,154,96,34)
-local hint=label('إذا كانت الحروف بالعكس، بدّل الاتجاه',12,189,306,27)
 local sb={}
-for i,s in ipairs(speeds) do sb[i]=button(panel,s.name,12+(4-i)*78,224,72,27);sb[i].TextSize=11 end
-local foot=label('الكلمات اقتراحات وقد لا تقبلها اللعبة',12,258,306,32)
+for i,s in ipairs(speeds) do sb[i]=button(panel,s.name,12+(4-i)*78,158,72,27);sb[i].TextSize=11 end
 local mini=button(gui,'LYNEX',0,0,84,36);mini.Position=UDim2.new(1,-94,.5,0);mini.Visible=false
 local function paint()
     for i,b in ipairs(sb) do b.BackgroundColor3=i==speed and Color3.fromRGB(139,70,190) or Color3.fromRGB(48,36,61) end
@@ -225,7 +220,6 @@ bind(UIS.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.Touch or 
 bind(close.MouseButton1Click,function() if shared.close then shared.close() else stop() end end)
 bind(minimize.MouseButton1Click,function() panel.Visible=false;mini.Visible=true end)
 bind(toggle.MouseButton1Click,function() enabled=not enabled;msg=enabled and 'شغّال — بانتظار دورك' or 'متوقف' end)
-bind(direction.MouseButton1Click,function() reverse=not reverse;direction.Text=reverse and 'الاتجاه: →' or 'الاتجاه: ←';msg='تم تغيير ترتيب الحروف' end)
 for i,b in ipairs(sb) do bind(b.MouseButton1Click,function() speed=i;paint() end) end
 local finger,start,origin
 bind(header.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then finger=i;start=i.Position;origin=panel.Position end end)
@@ -248,8 +242,8 @@ bind(mini.MouseButton1Click,function() if not moved then panel.Visible=true;mini
 local holder=pg
 if gethui then local ok,h=pcall(gethui);if ok and h then holder=h end end
 gui.Parent=holder
-shared.classic={gui=gui,panel=panel,header=header,stop=stop,pause=function() enabled=false;msg='متوقف — انتقلت إلى تبويب المواضيع' end}
-local function fit() local s=gui.AbsoluteSize;if s.X>0 and s.Y>0 then scale.Scale=math.min(1,(s.X-16)/330,(s.Y-16)/341) end end
+shared.classic={gui=gui,panel=panel,header=header,stop=stop,pause=function() enabled=false;msg='متوقف — انتقلت إلى ما مدى معرفتك؟' end}
+local function fit() local s=gui.AbsoluteSize;if s.X>0 and s.Y>0 then scale.Scale=math.min(1,(s.X-16)/330,(s.Y-16)/236) end end
 bind(gui:GetPropertyChangedSignal('AbsoluteSize'),fit);fit()
 -- محاولة واحدة في كل ظهور متواصل للدور. لا نزعم أن إرسال الإشارة يعني قبول الكلمة.
 task.spawn(function()
@@ -268,8 +262,7 @@ task.spawn(function()
                 if not enabled then
                     stablePrefix='';lastPrefix=nil
                 elseif not locked then
-                    local pre,problem
-                    if norm(manual.Text)~='' then pre=norm(manual.Text) else pre,problem=readPrefix(hud) end
+                    local pre,problem=readPrefix(hud)
                     prefixDisplay=pre or '—'
                     if not pre or pre=='' then msg=problem or 'بانتظار الحروف';stablePrefix='';lastPrefix=nil
                     else
@@ -304,7 +297,6 @@ task.spawn(function()
             toggle.Text=enabled and 'إيقاف' or 'تشغيل'
             prefLabel.Text='الحروف: '..prefixDisplay
             statusLabel.Text=msg
-            foot.Text=dictionaryState
         end)
         if not ok then msg='خطأ: '..tostring(err);warn('LYNEX Classic:',err) end
         task.wait(.12)
@@ -333,6 +325,7 @@ if type(env.LynexNameAllStop)=="function" then pcall(env.LynexNameAllStop) end
 -- يمكن إضافة موضوعات أخرى: عنوان الموضوع = قائمة كلمات.
 -- الكلمات اقتراحات وليست قائمة مضمونة من إجابات اللعبة.
 local BANK={
+    ["مطاعم عالمية"]={"ماكدونالدز","ماكدونالد","ماك","كنتاكي","كي اف سي","برجر كنج","برغر كينغ","بيتزا هت","بيتزا هات","دومينوز","دومينوز بيتزا","بابا جونز","صب واي","سبواي","هارديز","وينديز","تاكو بيل","بيتزا اكسبرس","ليتل سيزرز","بابا ميرفيز","تشيليز","ابل بيز","تي جي اي فرايديز","فرايديز","اوتباك ستيك هاوس","ذا تشيز كيك فاكتوري","تشيز كيك فاكتوري","ريد لوبستر","اوليف جاردن","دنكن دونتس","دانكن","ستاربكس","تيم هورتنز","كوستا كوفي","برجر فايف جايز","فايف جايز","شيك شاك","بوبايز","تشكن فيلا","تشيك فيل ايه","باندا اكسبرس","ناندوز","واجاماما","جوليبي","كارلز جونيور","جاك ان ذا بوكس","باتيه باريسيان","تكساس تشيكن","تشيرشز تشيكن","باسكن روبنز","كريسبي كريم","سينابون","بيتزا مارزانو","كارل جونيور","ناتشورال بيتزا","بي اف تشانغز","ذا كوفي كلوب","تكساس رودهاوس","ريد روبن"},
     ["أشكال هندسية"]={"دائرة","مربع","مثلث","مستطيل","معين","شبه منحرف","متوازي الأضلاع","خماسي","سداسي","سباعي","ثماني","تساعي","عشاري","شكل بيضاوي","قطع ناقص","نجمة","هلال","قلب","نصف دائرة","ربع دائرة","قطاع دائري","مكعب","كرة","مخروط","أسطوانة","هرم","منشور","متوازي المستطيلات","هرم ثلاثي","رباعي الوجوه","منشور ثلاثي","منشور سداسي","حلقة","مثلث قائم","مثلث متساوي الأضلاع","مثلث متساوي الساقين","مثلث مختلف الأضلاع","مضلع منتظم","مضلع خماسي","مضلع سداسي","مضلع ثماني","مخروط ناقص","هرم رباعي","مجسم كروي","متوازي سطوح"},
     ["أدوات مدرسية"]={"قلم","دفتر","كتاب","مسطرة","ممحاة","حقيبة","مقص","مبراة","ألوان","سبورة","طباشير","دباسة","ألوان خشبية","دفتر رسم","مقلمة","حقيبة مدرسية","لصق","غراء","ورق","ملف","ورق ملون","آلة حاسبة","قلم رصاص","قلم حبر","قلم تلوين","هايلايتر","دبابيس","فرجار","منقلة","قلم سبورة","ورق مقوى","حاسبة","ملصقات","كتب","أقلام تلوين","علبة غداء","أطلس","دفتر ملاحظات","لوحة","صمغ","ستيكرات"},
     ["أشياء في السيارة"]={"مقود","مقعد","مرآة","عجلة","باب","نافذة","مكيف","فرامل","حزام","محرك","بطارية","مصباح","بوق","مساحات","ناقل الحركة","مكابح","عجلة احتياطية","راديو","سماعة","شاشة","مساحات الزجاج","زجاج","مرآة جانبية","وسادة هوائية","عداد السرعة","دواسة","خزان الوقود","بنزين","عادم","صندوق السيارة","سقف","مقبض","مفتاح","كاميرا","لوحة الأرقام","إشارة","ولاعة","شاحن","إطار","شمسية","فلتر","مشغل موسيقى","كرسي أطفال","جهاز ملاحة"},
@@ -422,7 +415,7 @@ local ALIASES={
 }
 local function normalize(s)
     s=tostring(s or ""):gsub("<[^>]+>","")
-    for _,sp in ipairs({" "," "," "," ","　"}) do s=s:gsub(sp," ") end
+    for _,sp in ipairs({" "," "," "," ","　"}) do s=s:gsub(sp," ") end
     for _,p in ipairs({{"أ","ا"},{"إ","ا"},{"آ","ا"},{"ة","ه"},{"ى","ي"},{"ـ",""}}) do s=s:gsub(p[1],p[2]) end
     return (s:gsub("%s+",""):gsub("[%p]", ""))
 end
@@ -730,7 +723,7 @@ panel=make("Frame",{Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.
 make("UIStroke",{Color=Color3.fromRGB(91,58,121),Thickness=1},panel)
 local scale=make("UIScale",{},panel)
 local header=make("Frame",{Size=UDim2.new(1,0,0,42),BackgroundTransparency=1,Active=true},panel)
-local heading=label(header,"LYNEX · كم تعرف؟",85,4,230,34,16);heading.Font=Enum.Font.GothamBold
+local heading=label(header,"LYNEX · ما مدى معرفتك؟",85,4,230,34,16);heading.Font=Enum.Font.GothamBold
 local function button(parent,txt,x,y,w,h,color)
     local b=make("TextButton",{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),Text=txt,TextSize=13,TextColor3=Color3.fromRGB(255,255,255),Font=Enum.Font.GothamBold,BackgroundColor3=color,BorderSizePixel=0},parent);corner(b,9);return b
 end
@@ -878,7 +871,7 @@ local function addTabs(view)
         return b
     end
     view.classicTab=tab('آخر حرف',168)
-    view.topicsTab=tab('مواضيع',12)
+    view.topicsTab=tab('ما مدى معرفتك؟',12)
 end
 addTabs(shared.classic);addTabs(shared.topics)
 local function selectTab(which)
