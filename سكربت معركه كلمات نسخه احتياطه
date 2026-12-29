@@ -1,0 +1,377 @@
+--!nocheck
+-- LYNEX | معركة الكلمات (PlaceId 121280635205195).
+-- يراقب كيبورد المباراة وبلاطات شخصية اللاعب، ويضغط إشارات أزرار اللعبة.
+-- يكتب لاحقة الكلمة فقط لأن اللعبة تضيف الحروف المطلوبة مسبقاً. القبول غير مضمون.
+local Players=game:GetService('Players')
+local UIS=game:GetService('UserInputService')
+local player=Players.LocalPlayer
+local pg=player:WaitForChild('PlayerGui')
+local env=(getgenv and getgenv()) or _G
+if type(env.LynexNewClassicStop)=='function' then pcall(env.LynexNewClassicStop) end
+local WORDS={"اناناس","انسان","انتصار","انتظار","انتاج","انطلاق","انبوب","انترنت","انغام","انياب","انارة","انيق","انشودة","اندفاع","انفعال","انسجام","انسحاب","انقلاب","انصاف","انجاز","انذار","انكسار","انسياب","انحدار","انفتاح","انقاذ","انضباط","انتشار","انقطاع","انبعاث","انشاء","انسانية","اناء","ارنب","اسد","اسماك","اسلام","استاذ","استقبال","استثمار","استقلال","استخدام","استراحة","استقرار","ابرة","ابريق","ابواب","احلام","احمد","اخبار","اختيار","اخلاص","رمان","رجل","ربيع","ريشة","رسالة","رحلة","رائحة","رياضة","رسم","رمل","رغيف","رياح","رمح","رمضان","طريق","طبيب","طماطم","طائر","طاولة","قمر","قلم","قطة","قلب","كتاب","كرسي","كرة","مدينة","مدرسة","مطر","مفتاح","حديقة","حليب","حصان","حجر","بحر","باب","بيت","برتقال","بطيخ","بركان","تمر","تفاح","تين","تاجر","توت","تاج","ثعلب","ثلج","ثوب","ثمر","جمل","جبل","جزر","جرس","جواب","ذهب","ذئب","ذكرى","زرافة","زهرة","زيتون","سيارة","سمكة","سماء","شمس","شجرة","شاي","شارع","صقر","صندوق","صابون","صورة","ضفدع","ضوء","ضرس","ظبي","ظرف","عصفور","عنب","علم","عين","فاكهة","فهد","فيل","فراشة","غزال","غيمة","غرفة","خبز","خروف","خيمة","يد","ياسمين","يقطين","ورد","ورقة","وجه","نمر","نجمة","نحلة","هلال","هدية","هاتف","هواء","دائرة","مربع","مثلث","مستطيل","معين","خماسي","سداسي","سباعي","ثماني","تساعي","عشاري","مكعب","مخروط","أسطوانة","هرم","منشور","حلقة","دفتر","مسطرة","ممحاة","حقيبة","مقص","مبراة","ألوان","سبورة","طباشير","دباسة","مقلمة","لصق","غراء","ورق","ملف","هايلايتر","دبابيس","فرجار","منقلة","حاسبة","ملصقات","كتب","أطلس","لوحة","صمغ","ستيكرات","مقود"}
+local alive,enabled=true,false
+local connections={}
+local currentInput=nil
+local speed=2
+local speeds={
+    {name='بطيء',gap=.22},{name='عادي',gap=.12},
+    {name='سريع',gap=.07}
+}
+local status='اضغط تشغيل وانتظر دورك'
+local prefixDisplay='—'
+local wordIndex={}
+local indexed={}
+local used={}
+local dictionaryState='الكلمات المدمجة جاهزة؛ يحاول تحميل القاموس'
+local function bind(signal,fn)
+    local c=signal:Connect(function(...)
+        if not alive then return end
+        local ok,e=pcall(fn,...)
+        if not ok then status='حدث خطأ';warn('LYNEX new classic:',e) end
+    end)
+    connections[#connections+1]=c;return c
+end
+local function path(root,...)
+    local o=root
+    for _,name in ipairs({...}) do if not o then return nil end;o=o:FindFirstChild(name) end
+    return o
+end
+local function shown(o)
+    if not o then return false end
+    local p=o
+    while p do
+        if p:IsA('GuiObject') and not p.Visible then return false end
+        if p:IsA('CanvasGroup') and p.GroupTransparency>=.98 then return false end
+        if p:IsA('LayerCollector') then return p.Enabled end
+        p=p.Parent
+    end
+    return false
+end
+local function clean(s)
+    return tostring(s or ''):gsub('<[^>]*>',''):gsub('%s+',''):gsub('ـ','')
+end
+local function norm(s)
+    s=clean(s)
+    for _,p in ipairs({{'أ','ا'},{'إ','ا'},{'آ','ا'}}) do s=s:gsub(p[1],p[2]) end
+    return s
+end
+local function validArabic(s,maxLen)
+    s=clean(s)
+    local ok,n=pcall(utf8.len,s)
+    return ok and n~=nil and n>=1 and n<=(maxLen or 20) and s:match('^[\216-\219\128-\191]+$')~=nil
+end
+local function firstChar(s)
+    local ok,v=pcall(function() return utf8.char(utf8.codepoint(s,1)) end)
+    return ok and v or nil
+end
+local function indexWord(word)
+    word=clean(word)
+    local n=norm(word)
+    local len=utf8.len(word)
+    if not len or len<2 or len>14 or not validArabic(word,14) or indexed[word] then return false end
+    local first=firstChar(n)
+    if not first then return false end
+    indexed[word]=true
+    local group=wordIndex[first]
+    if not group then group={};wordIndex[first]=group end
+    group[#group+1]={word=word,normalized=n}
+    return true
+end
+for _,word in ipairs(WORDS) do pcall(indexWord,word) end
+WORDS=nil
+task.spawn(function()
+    local ok,data=pcall(function() return game:HttpGet('https://raw.githubusercontent.com/loayamin/arabic-words/master/word-list.txt') end)
+    if not ok or type(data)~='string' or #data==0 or #data>3000000 then
+        dictionaryState='تعذر تحميل القاموس؛ الكلمات المدمجة فقط';return
+    end
+    local count,scanned=0,0
+    for word in data:gmatch('[^\r\n]+') do
+        if not alive then return end
+        local good,added=pcall(indexWord,word)
+        if good and added then count+=1 end
+        scanned+=1
+        if scanned%300==0 then task.wait() end
+    end
+    dictionaryState='القاموس الخارجي جاهز'
+end)
+local function currentTurn()
+    local hud=pg:FindFirstChild('MatchHUD')
+    local keyboard=hud and hud:FindFirstChild('MobileKeyboard')
+    local clock=path(hud,'ScreenClock','Face','Time')
+    local send=path(keyboard,'Row3','ENTER')
+    return hud~=nil and keyboard~=nil and shown(hud) and shown(keyboard)
+        and send~=nil and send:IsA('GuiButton') and shown(send)
+        and clock~=nil and shown(clock),hud,keyboard,send
+end
+local function ownTablePrefix()
+    local character=player.Character
+    local humanoid=character and character:FindFirstChildOfClass('Humanoid')
+    local seat=humanoid and humanoid.SeatPart
+    local tables=path(workspace,'Map','Tables')
+    if not seat or not tables or not seat:IsDescendantOf(tables) then return nil end
+    local tableModel=seat
+    while tableModel and tableModel.Parent~=tables do tableModel=tableModel.Parent end
+    if not tableModel then return nil end
+    local label=path(tableModel,'Top','SpectatorWordAnchor','MatchLetter','Letter')
+    if label and (label:IsA('TextLabel') or label:IsA('TextButton')) then
+        local text=clean(label.Text)
+        if validArabic(text,5) then return text,'حرف طاولتك' end
+    end
+    return nil
+end
+local function leaving(o,root)
+    local p=o
+    while p and p~=root do
+        if string.lower(p.Name):find('leaving',1,true) then return true end
+        p=p.Parent
+    end
+    return false
+end
+local function ownHeadPrefix()
+    local character=player.Character
+    local row=path(character,'Head','WordTiles','Row')
+    if not row or not shown(row) then return nil,'لا أرى بلاطات شخصيتك' end
+    local pieces={}
+    for _,tile in ipairs(row:GetChildren()) do
+        if tile.Name=='Tile' and tile:IsA('GuiObject') and shown(tile) and not leaving(tile,row) then
+            local face=tile:FindFirstChild('Face')
+            local label=face and face:FindFirstChild('Letter')
+            if label and (label:IsA('TextLabel') or label:IsA('TextButton')) and shown(label) then
+                local text=clean(label.Text)
+                if not validArabic(text,5) then return nil,'حرف البلاطة غير واضح' end
+                pieces[#pieces+1]={text=text,x=tile.AbsolutePosition.X,order=tile.LayoutOrder}
+            end
+        end
+    end
+    if #pieces==0 then return nil,'بانتظار ظهور بلاطاتك' end
+    if #pieces>5 then return nil,'البلاطات طويلة؛ أكمل يدوياً' end
+    table.sort(pieces,function(a,b)
+        if math.abs(a.x-b.x)>1 then return a.x>b.x end
+        return a.order<b.order
+    end)
+    local out={};for _,entry in ipairs(pieces) do out[#out+1]=entry.text end
+    return table.concat(out),'بلاطاتك من اليمين'
+end
+local function readPrefix()
+    local tableText,source=ownTablePrefix()
+    if tableText then return tableText,source end
+    return ownHeadPrefix()
+end
+local function keyboardMap(keyboard)
+    local map={}
+    for _,o in ipairs(keyboard:GetDescendants()) do
+        if o:IsA('TextButton') and shown(o) and o.Name~='ENTER' and o.Name~='BACK' then
+            local char=clean(o.Text)
+            if validArabic(char,1) then map[char]=o end
+        end
+    end
+    return map
+end
+local substitutions={['أ']='ا',['إ']='ا',['آ']='ا',['ؤ']='و',['ئ']='ي'}
+local function makeButtons(word,map)
+    local buttons={};local written=''
+    for _,cp in utf8.codes(word) do
+        local ch=utf8.char(cp)
+        local button=map[ch]
+        if not button and substitutions[ch] then ch=substitutions[ch];button=map[ch] end
+        if not button then return nil end
+        buttons[#buttons+1]=button;written..=ch
+    end
+    return buttons,written
+end
+local function choose(pre,map)
+    local normalized=norm(pre)
+    local first=firstChar(normalized)
+    if not first then return nil end
+    local group=wordIndex[first] or {}
+    -- أولاً التطابق الحرفي ثم تطبيع الألف إذا لم نجد غيره.
+    for pass=1,2 do
+        for _,item in ipairs(group) do
+            local match=pass==1 and item.word:sub(1,#pre)==pre or pass==2 and item.normalized:sub(1,#normalized)==normalized
+            if match and not used[item.normalized] then
+                -- اللعبة وضعت الحروف المطلوبة سلفاً، فنرسل فقط بقية الكلمة.
+                local prefixLength=utf8.len(pre)
+                local suffixOffset=prefixLength and utf8.offset(item.word,prefixLength+1)
+                if suffixOffset then
+                    local suffix=item.word:sub(suffixOffset)
+                    local buttons,typedSuffix=makeButtons(suffix,map)
+                    if buttons then
+                        local completed=pre..typedSuffix
+                        if norm(completed)==item.normalized and not used[norm(completed)] then
+                            return completed,buttons,typedSuffix
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+local function activate(button,input)
+    if not button or not shown(button) then return false end
+    if type(firesignal)=='function' then
+        local ok=pcall(firesignal,button.Activated,input,1)
+        if ok then return true end
+    end
+    if type(getconnections)=='function' then
+        local ok,list=pcall(getconnections,button.Activated)
+        if ok and type(list)=='table' then
+            local fired=false
+            for _,c in ipairs(list) do if pcall(function() c:Fire(input,1) end) then fired=true end end
+            return fired
+        end
+    end
+    return false
+end
+local function make(class,props,parent) local o=Instance.new(class);for k,v in pairs(props) do o[k]=v end;o.Parent=parent;return o end
+local function corner(o,r) make('UICorner',{CornerRadius=UDim.new(0,r)},o) end
+-- واجهة LYNEX | معركة الكلمات — تظهر عند التشغيل والتلقائي متوقف.
+local gui=make('ScreenGui',{Name='LynexWordBattle',ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2400,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},nil)
+local panel=make('Frame',{Size=UDim2.fromOffset(352,274),Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(255,255,255),BorderSizePixel=0,Active=true,Visible=true},gui);corner(panel,16)
+make('UIStroke',{Color=Color3.fromRGB(130,51,62),Thickness=1},panel)
+make('UIGradient',{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(42,13,20)),ColorSequenceKeypoint.new(1,Color3.fromRGB(18,9,13))}),Rotation=115},panel)
+local scale=make('UIScale',{},panel)
+local header=make('Frame',{Size=UDim2.new(1,0,0,54),BackgroundTransparency=1,Active=true},panel)
+local function button(parent,value,x,y,w,h)
+    local b=make('TextButton',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.fromRGB(64,28,35),BorderSizePixel=0,Text=value,TextSize=12,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(255,239,240),AutoButtonColor=true},parent);corner(b,9);return b
+end
+local function label(parent,text,x,y,w,h,size,color,align)
+    return make('TextLabel',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,Text=text,TextWrapped=true,TextXAlignment=align or Enum.TextXAlignment.Right,TextYAlignment=Enum.TextYAlignment.Center,TextSize=size or 12,TextColor3=color or Color3.fromRGB(247,226,227),Font=Enum.Font.Gotham},parent)
+end
+local close=button(header,'×',12,11,31,30)
+local minimize=button(header,'—',49,11,31,30)
+local heading=label(header,'معركة الكلمات',93,5,245,28,17,Color3.fromRGB(255,247,247));heading.Font=Enum.Font.GothamBold
+local brand=label(header,'LYNEX  •  WORD BATTLE',93,30,245,14,9,Color3.fromRGB(207,148,151));brand.Font=Enum.Font.GothamBold
+make('Frame',{Position=UDim2.fromOffset(14,55),Size=UDim2.new(1,-28,0,1),BackgroundColor3=Color3.fromRGB(103,45,52),BorderSizePixel=0},panel)
+local card=make('Frame',{Position=UDim2.fromOffset(14,66),Size=UDim2.fromOffset(324,69),BackgroundColor3=Color3.fromRGB(40,21,27),BorderSizePixel=0},panel);corner(card,11)
+make('UIStroke',{Color=Color3.fromRGB(105,46,55),Thickness=1},card)
+local indicator=make('Frame',{Position=UDim2.fromOffset(13,13),Size=UDim2.fromOffset(7,7),BackgroundColor3=Color3.fromRGB(160,125,130),BorderSizePixel=0},card);corner(indicator,10)
+local indicatorCaption=label(card,'الحالة',25,7,90,19,10,Color3.fromRGB(206,165,168),Enum.TextXAlignment.Left)
+make('Frame',{Position=UDim2.fromOffset(178,11),Size=UDim2.fromOffset(1,47),BackgroundColor3=Color3.fromRGB(101,44,52),BorderSizePixel=0},card)
+local prefixLabel=label(card,'الحروف: —',188,8,122,51,14,Color3.fromRGB(255,232,234));prefixLabel.Font=Enum.Font.GothamBold
+local statusLabel=label(card,status,12,26,158,34,11,Color3.fromRGB(249,230,231),Enum.TextXAlignment.Left)
+local toggle=button(panel,'',14,145,324,39)
+toggle.BackgroundColor3=Color3.fromRGB(255,255,255)
+make('UIGradient',{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(155,27,41)),ColorSequenceKeypoint.new(1,Color3.fromRGB(214,54,67))}),Rotation=0},toggle)
+-- طبقة نص مستقلة عن التدرج ليبقى النص أبيض وواضحاً.
+local toggleCaption=make('TextLabel',{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text='تشغيل السكربت',TextColor3=Color3.fromRGB(255,255,255),TextSize=15,Font=Enum.Font.GothamBold,Active=false,ZIndex=2},toggle)
+local speedCaption=label(panel,'سرعة الكتابة',14,189,324,20,11,Color3.fromRGB(215,176,178));speedCaption.Font=Enum.Font.GothamBold
+local speedButtons={}
+for i,v in ipairs(speeds) do
+    speedButtons[i]=button(panel,v.name,14+(3-i)*110,213,104,31)
+    speedButtons[i].TextSize=11
+end
+local info=label(panel,'اختر حرف الجولة بنفسك',14,248,324,18,10,Color3.fromRGB(188,151,153))
+local mini=button(gui,'LYNEX',0,0,84,36);mini.Position=UDim2.new(1,-94,.5,-18);mini.Visible=false
+mini.BackgroundColor3=Color3.fromRGB(151,31,44)
+make('UIStroke',{Color=Color3.fromRGB(239,105,111),Thickness=1},mini)
+local function paint()
+    for i,b in ipairs(speedButtons) do
+        b.BackgroundColor3=i==speed and Color3.fromRGB(170,36,51) or Color3.fromRGB(53,29,35)
+        b.TextColor3=i==speed and Color3.fromRGB(255,255,255) or Color3.fromRGB(224,193,196)
+    end
+end
+paint()
+local function stop()
+    if not alive then return end
+    alive=false;enabled=false
+    for _,c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+    gui:Destroy()
+end
+env.LynexNewClassicStop=stop
+bind(UIS.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then currentInput=i end end)
+bind(close.MouseButton1Click,stop)
+bind(minimize.MouseButton1Click,function() panel.Visible=false;mini.Position=UDim2.new(1,-94,.5,-18);mini.Visible=true end)
+bind(toggle.MouseButton1Click,function()
+    enabled=not enabled
+    toggleCaption.Text=enabled and 'إيقاف السكربت' or 'تشغيل السكربت'
+    status=enabled and 'شغّال — بانتظار دورك' or 'متوقف'
+end)
+for i,b in ipairs(speedButtons) do bind(b.MouseButton1Click,function() speed=i;paint() end) end
+local finger,startPos,origin
+bind(header.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then finger=i;startPos=i.Position;origin=panel.Position end end)
+bind(UIS.InputChanged,function(i)
+    if not finger then return end
+    if i~=finger and not (finger.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseMovement) then return end
+    local d=i.Position-startPos;panel.Position=UDim2.new(origin.X.Scale,origin.X.Offset+d.X,origin.Y.Scale,origin.Y.Offset+d.Y)
+end)
+bind(UIS.InputEnded,function(i) if i==finger then finger=nil end end)
+local mf,ms,mo,moved
+bind(mini.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.Touch or i.UserInputType==Enum.UserInputType.MouseButton1 then mf=i;ms=i.Position;mo=mini.AbsolutePosition;moved=false end end)
+bind(UIS.InputChanged,function(i)
+    if not mf or (i~=mf and not (mf.UserInputType==Enum.UserInputType.MouseButton1 and i.UserInputType==Enum.UserInputType.MouseMovement)) then return end
+    local d=i.Position-ms;if math.abs(d.X)+math.abs(d.Y)<10 and not moved then return end;moved=true
+    local v,z=gui.AbsoluteSize,mini.AbsoluteSize
+    mini.Position=UDim2.fromOffset(math.clamp(mo.X+d.X,0,math.max(0,v.X-z.X)),math.clamp(mo.Y+d.Y,0,math.max(0,v.Y-z.Y)))
+end)
+bind(UIS.InputEnded,function(i) if i==mf then mf=nil end end)
+bind(mini.MouseButton1Click,function() if not moved then panel.Visible=true;mini.Visible=false end end)
+local holder=pg
+if gethui then local ok,h=pcall(gethui);if ok and h then holder=h end end
+gui.Parent=holder
+local function fit() local v=gui.AbsoluteSize;if v.X>0 and v.Y>0 then scale.Scale=math.min(1,(v.X-16)/352,(v.Y-16)/274) end end
+bind(gui:GetPropertyChangedSignal('AbsoluteSize'),fit);fit()
+-- ظهور كيبورد المباراة مع الساعة علامة محتملة لدور اللاعب؛ لا يضمن التقرير صحتها دائماً.
+-- محاولة واحدة لكل ظهور متواصل للكيبورد، ولا يُعتبر استدعاء الزر دليلاً على القبول.
+task.spawn(function()
+    local locked=false
+    local lastPrefix=nil
+    local stableSince=0
+    local absentSince=nil
+    local nextSearch=0
+    local lastMatchSeen=os.clock()
+    local cleared=false
+    while alive do
+        local ok,err=pcall(function()
+            local isTurn,hud,keys,send=currentTurn()
+            if hud and shown(hud) then lastMatchSeen=os.clock();cleared=false
+            elseif not cleared and os.clock()-lastMatchSeen>5 then used={};cleared=true end
+            if not isTurn then
+                absentSince=absentSince or os.clock()
+                if os.clock()-absentSince>.65 then locked=false;lastPrefix=nil;prefixDisplay='—' end
+                if enabled then status='بانتظار دورك وظهور الكيبورد' end
+            else
+                absentSince=nil
+                if not enabled then lastPrefix=nil
+                elseif not locked then
+                    local prefix,source=readPrefix()
+                    prefixDisplay=prefix or '—'
+                    if not prefix then status=source or 'بانتظار حرفك';lastPrefix=nil
+                    elseif not validArabic(prefix,5) then status='الحروف غير واضحة؛ أكمل يدوياً';lastPrefix=nil
+                    else
+                        if prefix~=lastPrefix then lastPrefix=prefix;stableSince=os.clock() end
+                        if os.clock()-stableSince<.5 then status='يتأكد من الحروف...'
+                        elseif not currentInput then status='المس زر تشغيل أولاً'
+                        elseif os.clock()>=nextSearch then
+                            nextSearch=os.clock()+.5
+                            local map=keyboardMap(keys)
+                            local typed,buttons,remaining=choose(prefix,map)
+                            if not typed then status='لا أجد كلمة لـ «'..prefix..'»'
+                            else
+                                locked=true
+                                local token=currentInput
+                                status='يكمل بـ: '..remaining..' ← '..typed
+                                local complete=true
+                                for _,b in ipairs(buttons) do
+                                    if not alive or not enabled or not currentTurn() then status='انتهى الدور';complete=false;break end
+                                    if not activate(b,token) then status='تعذر تفعيل أزرار الكيبورد في المنفذ';complete=false;break end
+                                    task.wait(speeds[speed].gap)
+                                end
+                                if complete and alive and enabled and currentTurn() then
+                                    if activate(send,token) then used[norm(typed)]=true;status='أرسل محاولة: '..typed..' — القبول غير مؤكد'
+                                    else status='تعذر تفعيل زر إرسال' end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            toggleCaption.Text=enabled and 'إيقاف السكربت' or 'تشغيل السكربت'
+            indicator.BackgroundColor3=enabled and Color3.fromRGB(107,220,176) or Color3.fromRGB(160,125,130)
+            prefixLabel.Text='الحروف: '..prefixDisplay
+            statusLabel.Text=status
+        end)
+        if not ok then status='خطأ: '..tostring(err);warn('LYNEX new classic:',err) end
+        task.wait(.12)
+    end
+end)
