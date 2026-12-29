@@ -1958,100 +1958,131 @@ local lookup={}
 for title,words in pairs(BANK) do lookup[normalize(title)]=words end
 for alias,target in pairs(ALIASES) do if BANK[target] then lookup[normalize(alias)]=BANK[target] end end
 local alive,enabled=true,false
--- مصدر بيانات فقط (لا ننفذ كوداً من الرابط):
--- https://github.com/zrwqalmslh2003-sudo/nap-dictionary
--- MIT License, Copyright (c) 2026 zrwqalmslh2003-sudo.
--- Permission is hereby granted, free of charge, to any person obtaining a copy
--- of this software and associated documentation files (the "Software"), to deal
--- in the Software without restriction, including without limitation the rights
--- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
--- copies of the Software, and to permit persons to whom the Software is
--- furnished to do so, subject to the following conditions:
--- The above copyright notice and this permission notice shall be included in all
--- copies or substantial portions of the Software.
--- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
--- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
--- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
--- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
--- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
--- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
--- SOFTWARE.
--- القاموس المقترح ليس بنك اللعبة، وقد توجد تصنيفات غير دقيقة أو كلمات مرفوضة.
-local remoteFiles={'01-alef.csv','02-beh.csv','03-teh.csv','04-theh.csv','05-jeem.csv','06-hah.csv','07-khah.csv','08-dal.csv','09-dhal.csv','10-reh.csv','11-zain.csv','12-seen.csv','13-sheen.csv','14-sad.csv','15-dad.csv','16-tah.csv','17-zah.csv','18-ain.csv','19-ghain.csv','20-feh.csv','21-qaf.csv','22-kaf.csv','23-lam.csv','24-meem.csv','25-noon.csv','26-heh.csv','27-waw.csv','28-yeh.csv'}
-local remoteDone=0
+-- بنك الفئات المرصودة ملف JSON خارجي؛ لا يُنفَّذ محتواه ككود.
+-- ضعه في مجلد workspace الخاص بالمنفذ باسم LYNEX_NameAll_Reported_Bank.json.
+-- رابط اختياري لملف JSON الخام إن نُشر لاحقاً؛ لا يوجد رابط منشور افتراضياً.
+local REPORTED_BANK_URL=''
+local REPORTED_BANK_FILE='LYNEX_NameAll_Reported_Bank.json'
+local reportedTitles={
+    ["أحجار كريمة ومعادن"] = true,
+    ["أدوات ومواد التنظيف"] = true,
+    ["أسماء صغار الحيوانات"] = true,
+    ["أشهر السنة الميلادية"] = true,
+    ["أشهر السنة الهجرية"] = true,
+    ["أشياء في الحديقة"] = true,
+    ["أشياء في السينما"] = true,
+    ["أشياء في الصحراء"] = true,
+    ["أشياء في الطائرة"] = true,
+    ["أشياء في العيد"] = true,
+    ["أشياء في الكشتة"] = true,
+    ["أشياء في المسجد"] = true,
+    ["أشياء في المطار"] = true,
+    ["أشياء في المطبخ"] = true,
+    ["أشياء في صالة المعيشة"] = true,
+    ["أشياء في غرفة النوم"] = true,
+    ["أشياء لونها أسود"] = true,
+    ["أشياء مصنوعة من الخشب"] = true,
+    ["أشياء مصنوعة من الزجاج"] = true,
+    ["أشياء من البلاستيك"] = true,
+    ["أشياء من الحديد"] = true,
+    ["أشياء من القماش"] = true,
+    ["أصوات الحيوانات"] = true,
+    ["أغراض البيبي"] = true,
+    ["أفراد العائلة"] = true,
+    ["ألعاب شعبية وجماعية"] = true,
+    ["ألعاب فيديو (غير روبلوكس)"] = true,
+    ["أماكن في المدينة"] = true,
+    ["أنواع الأجبان"] = true,
+    ["اشياء تعملها في رمضان"] = true,
+    ["الجبال"] = true,
+    ["الديناصورات"] = true,
+    ["المكسرات"] = true,
+    ["المواد الدراسية"] = true,
+    ["بحار وأنهار ومحيطات"] = true,
+    ["حيوانات البحر"] = true,
+    ["صفات الشخص"] = true,
+    ["عملات الدول العربية"] = true,
+    ["مابات روبلوكس"] = true,
+    ["ماركات و موديلات السيارات"] = true,
+    ["محلات تجارية"] = true,
+    ["مدن السعودية"] = true,
+    ["مدن عربية (خارج السعودية)"] = true,
+    ["مطاعم ومقاهي مشهورة"] = true,
+    ["معالم سياحية مشهورة"] = true,
+}
 local remoteFinished=false
-local remoteAdded={}
-local remoteSeen={}
-local remoteMax=2500 -- حد لكل فئة منعاً لإغراق الذاكرة بمقترحات نادرة
-for _,title in ipairs({'أسماء أولاد','أسماء بنات','حيوانات','نباتات','جماد','دول العالم'}) do
-    remoteAdded[title]=0;remoteSeen[title]={}
-    for _,word in ipairs(BANK[title] or {}) do remoteSeen[title][answerIdentity(word)]=true end
-end
-local function validRemoteWord(word)
-    if type(word)~='string' or #word<2 or #word>90 then return false end
+local bankStatus='جار فحص الملف'
+local function validReportedWord(word)
+    if type(word)~='string' or #word<2 or #word>100 then return false end
     local letters=0
     local ok=pcall(function()
         for _,cp in utf8.codes(word) do
-            if (cp>=0x0621 and cp<=0x064A) or (cp>=0x066E and cp<=0x06D3) then
-                letters+=1
+            if (cp>=0x0621 and cp<=0x064A) or (cp>=0x066E and cp<=0x06D3) then letters+=1
             elseif cp~=32 then error('not an Arabic letter or space') end
         end
     end)
-    return ok and letters>=2 and letters<=28
+    return ok and letters>=2 and letters<=35
 end
-local function ingestRemote(data)
-    if type(data)~='string' or #data<10 or #data>200000 then return 0 end
-    local validRows,rows=0,0
-    for line in data:gmatch('[^\r\n]+') do
-        if not alive then return validRows end
-        rows+=1
-        local word,kind,gender=line:match('^([^,]+),([a-z]+),?([a-z]*)$')
-        local title
-        if kind=='animal' then title='حيوانات'
-        elseif kind=='plant' then title='نباتات'
-        elseif kind=='object' then title='جماد'
-        elseif kind=='country' then title='دول العالم'
-        elseif kind=='name' and gender=='male' then title='أسماء أولاد'
-        elseif kind=='name' and gender=='female' then title='أسماء بنات' end
-        if title and validRemoteWord(word) then
-            validRows+=1
-            local key=answerIdentity(word)
-            if key~='' and not remoteSeen[title][key] and remoteAdded[title]<remoteMax then
-                remoteSeen[title][key]=true
-                remoteAdded[title]+=1
-                BANK[title][#BANK[title]+1]=word
+local function ingestReportedBank(pack)
+    if type(pack)~='table' or pack.version~=1 or type(pack.categories)~='table' then return false,0 end
+    local topics,total,accepted=0,0,0
+    for title,words in pairs(pack.categories) do
+        if not alive then return false,accepted end
+        if reportedTitles[title] and type(words)=='table' and type(BANK[title])=='table' then
+            topics+=1
+            local seen={}
+            for _,word in ipairs(BANK[title]) do seen[answerIdentity(word)]=true end
+            for index,word in ipairs(words) do
+                if index>250 then break end
+                total+=1
+                if total>12000 then break end
+                if validReportedWord(word) then
+                    local key=answerIdentity(word)
+                    if key~='' and not seen[key] then
+                        seen[key]=true
+                        BANK[title][#BANK[title]+1]=word
+                        accepted+=1
+                    end
+                end
+                if total%200==0 then task.wait() end
             end
         end
-        if rows%200==0 then task.wait() end
+        if total>12000 then break end
     end
-    return validRows
+    return topics>0,accepted
 end
-local function loadRemoteCategories()
-    for i,name in ipairs(remoteFiles) do
-        if not alive then return end
-        local cache='LYNEX_NameAll_Nap_'..name
-        local data=nil
-        if type(readfile)=='function' then
-            local ok,value=pcall(readfile,cache)
-            if ok and type(value)=='string' and #value>=10 and #value<=200000 then data=value end
-        end
-        local parsed=data and ingestRemote(data) or 0
-        if parsed==0 then
-            -- عنوان ثابت؛ لا نرسل فئة اللاعب أو الإجابة أو أي معلومات شخصية.
-            local ok,value=pcall(function() return game:HttpGet('https://raw.githubusercontent.com/zrwqalmslh2003-sudo/nap-dictionary/main/data/'..name) end)
-            if ok and type(value)=='string' then
-                parsed=ingestRemote(value)
-                if parsed>0 and type(writefile)=='function' then pcall(writefile,cache,value) end
+local function decodeReported(data)
+    if type(data)~='string' or #data<10 or #data>500000 then return false,0 end
+    local service=game:GetService('HttpService')
+    local ok,pack=pcall(function() return service:JSONDecode(data) end)
+    if not ok then return false,0 end
+    return ingestReportedBank(pack)
+end
+local function loadReportedBank()
+    if REPORTED_BANK_URL:sub(1,8)=='https://' then
+        local ok,data=pcall(function() return game:HttpGet(REPORTED_BANK_URL) end)
+        if ok then
+            local accepted=decodeReported(data)
+            if accepted then
+                bankStatus='بنك الملف متاح'
+                if type(writefile)=='function' then pcall(writefile,REPORTED_BANK_FILE,data) end
+                return
             end
         end
-        if parsed>0 then remoteDone+=1 end
-        task.wait(.05)
     end
+    if type(readfile)=='function' then
+        local ok,data=pcall(readfile,REPORTED_BANK_FILE)
+        if ok then
+            local accepted=decodeReported(data)
+            if accepted then bankStatus='بنك الملف متاح';return end
+        end
+    end
+    bankStatus='الملف غير موجود؛ المدمج يعمل'
 end
 task.spawn(function()
-    local ok,err=pcall(loadRemoteCategories)
+    local ok=pcall(loadReportedBank)
+    if not ok then bankStatus='تعذر قراءة الملف؛ المدمج يعمل' end
     remoteFinished=true
-    if not ok then warn('LYNEX NameAll external dictionary:',err) end
 end)
 local connections={}
 local currentInput=nil
@@ -2332,7 +2363,7 @@ task.spawn(function()
         if not ok then status='تعذر قراءة الفئة' end
         topicLabel.Text='الفئة: '..topicDisplay
         statusLabel.Text=status
-        info.Text='محاولات: '..attemptedCount..' | في القائمة: '..acceptedCount..' | روابط: '..remoteDone..'/28'
+        info.Text='محاولات: '..attemptedCount..' | '..bankStatus
         task.wait(.12)
     end
 end)
@@ -2370,7 +2401,7 @@ task.spawn(function()
                 if k~='' and not tried[k] and not existing[k] then tried[k]=true;word=candidateWord;break end
             end
             if not word then
-                status=not remoteFinished and 'انتهت الحالية؛ قد تصل إضافات من الروابط' or 'انتهت الاقتراحات لهذه الفئة'
+                status=not remoteFinished and 'انتهت الحالية؛ جار قراءة الملف' or 'انتهت الاقتراحات لهذه الفئة'
                 return
             end
             local result=typeAndSend(r,word,r.round)
