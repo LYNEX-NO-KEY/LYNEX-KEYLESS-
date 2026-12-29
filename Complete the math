@@ -26,17 +26,17 @@ local function make(class,props,parent)
 end
 local function corner(o,r) make('UICorner',{CornerRadius=UDim.new(0,r)},o) end
 local gui=make('ScreenGui',{Name='LynexCombinedProverbNameAll',ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=2400,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},nil)
-local panel=make('Frame',{Size=UDim2.fromOffset(380,385),Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(24,11,16),BorderSizePixel=0,Active=true,Visible=false},gui)
+local panel=make('Frame',{Size=UDim2.fromOffset(380,385),Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(8,16,35),BorderSizePixel=0,Active=true,Visible=false},gui)
 corner(panel,15)
-make('UIStroke',{Color=Color3.fromRGB(147,48,61),Thickness=1},panel)
+make('UIStroke',{Color=Color3.fromRGB(45,112,196),Thickness=1},panel)
 local scale=make('UIScale',{},panel)
 local header=make('Frame',{Size=UDim2.new(1,0,0,46),BackgroundTransparency=1,Active=true},panel)
 local function button(parent,text,x,y,w,h)
-    local b=make('TextButton',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.fromRGB(83,27,38),BorderSizePixel=0,Text=text,TextSize=13,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(255,240,242)},parent)
+    local b=make('TextButton',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.fromRGB(18,55,105),BorderSizePixel=0,Text=text,TextSize=13,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(232,243,255)},parent)
     corner(b,9)
     return b
 end
-make('TextLabel',{Position=UDim2.fromOffset(92,5),Size=UDim2.fromOffset(274,35),BackgroundTransparency=1,Text='LYNEX  •  أكمل المثل وسمّ الكل',TextXAlignment=Enum.TextXAlignment.Right,TextColor3=Color3.fromRGB(255,240,242),TextSize=15,Font=Enum.Font.GothamBold},header)
+make('TextLabel',{Position=UDim2.fromOffset(92,5),Size=UDim2.fromOffset(274,35),BackgroundTransparency=1,Text='LYNEX  •  أكمل المثل وسمّ الكل',TextXAlignment=Enum.TextXAlignment.Right,TextColor3=Color3.fromRGB(232,243,255),TextSize=15,Font=Enum.Font.GothamBold},header)
 local close=button(header,'×',10,7,32,30)
 local minimize=button(header,'—',48,7,32,30)
 local tabProverb=button(panel,'أكمل المثل',193,49,174,35)
@@ -44,7 +44,7 @@ local tabName=button(panel,'سمّ الكل',13,49,174,35)
 local content=make('Frame',{Name='Content',Position=UDim2.fromOffset(0,96),Size=UDim2.fromOffset(380,280),BackgroundTransparency=1,BorderSizePixel=0},panel)
 local mini=button(gui,'LYNEX',0,0,90,36)
 mini.Position=UDim2.new(1,-100,.48,-18)
-make('UIStroke',{Color=Color3.fromRGB(239,105,111),Thickness=1},mini)
+make('UIStroke',{Color=Color3.fromRGB(91,177,255),Thickness=1},mini)
 local function stop()
     if not alive then return end
     alive=false
@@ -1443,14 +1443,14 @@ end
 local function make(class,props,parent) local o=Instance.new(class);for k,v in pairs(props) do o[k]=v end;o.Parent=parent;return o end
 local function corner(o,r) make('UICorner',{CornerRadius=UDim.new(0,r)},o) end
 local function button(parent,value,x,y,w,h)
-    local o=make('TextButton',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.fromRGB(115,34,44),BorderSizePixel=0,Text=value,TextSize=13,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(255,245,245)},parent);corner(o,9);return o
+    local o=make('TextButton',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.fromRGB(27,72,130),BorderSizePixel=0,Text=value,TextSize=13,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(240,248,255)},parent);corner(o,9);return o
 end
 local function label(parent,value,x,y,w,h,size)
-    return make('TextLabel',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,Text=value,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Right,TextSize=size or 12,TextColor3=Color3.fromRGB(247,226,227),Font=Enum.Font.Gotham},parent)
+    return make('TextLabel',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,Text=value,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Right,TextSize=size or 12,TextColor3=Color3.fromRGB(223,237,255),Font=Enum.Font.Gotham},parent)
 end
 local gui=make('Frame',{Name='ProverbTabContent',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Visible=false},mount)
-local panel=make('Frame',{Size=UDim2.fromOffset(360,260),Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(27,12,17),BorderSizePixel=0,Active=true,Visible=true},gui);corner(panel,14)
-make('UIStroke',{Color=Color3.fromRGB(145,51,62),Thickness=1},panel)
+local panel=make('Frame',{Size=UDim2.fromOffset(360,260),Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(10,23,45),BorderSizePixel=0,Active=true,Visible=true},gui);corner(panel,14)
+make('UIStroke',{Color=Color3.fromRGB(47,112,193),Thickness=1},panel)
 local scale=make('UIScale',{},panel)
 local header=make('Frame',{Size=UDim2.new(1,0,0,42),BackgroundTransparency=1,Active=true},panel)
 local title=label(header,'LYNEX · أكمل المثل',88,4,260,34,15);title.Font=Enum.Font.GothamBold
@@ -1459,19 +1459,18 @@ local minimize=button(header,'—',48,6,32,30)
 local proverbLabel=label(panel,'المثل: —',12,43,336,43,13)
 local stateLabel=label(panel,status,12,87,336,35,12)
 local toggle=button(panel,'تشغيل التلقائي',12,127,336,40)
-toggle.BackgroundColor3=Color3.fromRGB(160,37,49)
-local countLabel=label(panel,'',12,170,336,25,10)
-local speedTitle=label(panel,'وقت الإجابة',12,195,336,20,12)
+toggle.BackgroundColor3=Color3.fromRGB(20,103,205)
+local speedTitle=label(panel,'وقت الإجابة',12,176,336,20,12)
 speedTitle.Font=Enum.Font.GothamBold
 local speedButtons={}
 local function selectDelay(seconds)
     answerDelay=seconds
     for _,item in ipairs(speedButtons) do
-        item.control.BackgroundColor3=item.seconds==seconds and Color3.fromRGB(190,48,62) or Color3.fromRGB(83,28,36)
+        item.control.BackgroundColor3=item.seconds==seconds and Color3.fromRGB(28,123,226) or Color3.fromRGB(18,48,88)
     end
 end
 for i,item in ipairs({{text='1 ثانية',seconds=1},{text='3 ثواني',seconds=3},{text='5 ثواني',seconds=5},{text='فوري',seconds=0}}) do
-    local control=button(panel,item.text,12+(i-1)*85,219,80,32)
+    local control=button(panel,item.text,12+(i-1)*85,201,80,32)
     speedButtons[#speedButtons+1]={control=control,seconds=item.seconds}
     bind(control.MouseButton1Click,function() selectDelay(item.seconds) end)
 end
@@ -1583,7 +1582,6 @@ task.spawn(function()
                 end
             end
             stateLabel.Text=status
-            countLabel.Text='متعلمة: '..count(learned)..' | '..corpusStatus
         end)
         if not ok then status='خطأ في قراءة اللعبة';warn('LYNEX proverb:',err) end
         task.wait(.05)
@@ -1951,10 +1949,110 @@ local EXTRA_ANSWERS={
 for title,words in pairs(EXTRA_ANSWERS) do
     if BANK[title] then for _,word in ipairs(words) do table.insert(BANK[title],word) end end
 end
+-- فئات عامة للقاموس الخارجي؛ لا نخلطها بالفئات المتخصصة مثل الحيوانات البحرية.
+BANK['نباتات']=BANK['أشجار ونباتات'] or {}
+BANK['جماد']=BANK['جماد'] or {}
+ALIASES['نبات']='نباتات'
+ALIASES['اشياء جامدة']='جماد'
 local lookup={}
 for title,words in pairs(BANK) do lookup[normalize(title)]=words end
 for alias,target in pairs(ALIASES) do if BANK[target] then lookup[normalize(alias)]=BANK[target] end end
 local alive,enabled=true,false
+-- مصدر بيانات فقط (لا ننفذ كوداً من الرابط):
+-- https://github.com/zrwqalmslh2003-sudo/nap-dictionary
+-- MIT License, Copyright (c) 2026 zrwqalmslh2003-sudo.
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+-- The above copyright notice and this permission notice shall be included in all
+-- copies or substantial portions of the Software.
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+-- SOFTWARE.
+-- القاموس المقترح ليس بنك اللعبة، وقد توجد تصنيفات غير دقيقة أو كلمات مرفوضة.
+local remoteFiles={'01-alef.csv','02-beh.csv','03-teh.csv','04-theh.csv','05-jeem.csv','06-hah.csv','07-khah.csv','08-dal.csv','09-dhal.csv','10-reh.csv','11-zain.csv','12-seen.csv','13-sheen.csv','14-sad.csv','15-dad.csv','16-tah.csv','17-zah.csv','18-ain.csv','19-ghain.csv','20-feh.csv','21-qaf.csv','22-kaf.csv','23-lam.csv','24-meem.csv','25-noon.csv','26-heh.csv','27-waw.csv','28-yeh.csv'}
+local remoteDone=0
+local remoteFinished=false
+local remoteAdded={}
+local remoteSeen={}
+local remoteMax=2500 -- حد لكل فئة منعاً لإغراق الذاكرة بمقترحات نادرة
+for _,title in ipairs({'أسماء أولاد','أسماء بنات','حيوانات','نباتات','جماد','دول العالم'}) do
+    remoteAdded[title]=0;remoteSeen[title]={}
+    for _,word in ipairs(BANK[title] or {}) do remoteSeen[title][answerIdentity(word)]=true end
+end
+local function validRemoteWord(word)
+    if type(word)~='string' or #word<2 or #word>90 then return false end
+    local letters=0
+    local ok=pcall(function()
+        for _,cp in utf8.codes(word) do
+            if (cp>=0x0621 and cp<=0x064A) or (cp>=0x066E and cp<=0x06D3) then
+                letters+=1
+            elseif cp~=32 then error('not an Arabic letter or space') end
+        end
+    end)
+    return ok and letters>=2 and letters<=28
+end
+local function ingestRemote(data)
+    if type(data)~='string' or #data<10 or #data>200000 then return 0 end
+    local validRows,rows=0,0
+    for line in data:gmatch('[^\r\n]+') do
+        if not alive then return validRows end
+        rows+=1
+        local word,kind,gender=line:match('^([^,]+),([a-z]+),?([a-z]*)$')
+        local title
+        if kind=='animal' then title='حيوانات'
+        elseif kind=='plant' then title='نباتات'
+        elseif kind=='object' then title='جماد'
+        elseif kind=='country' then title='دول العالم'
+        elseif kind=='name' and gender=='male' then title='أسماء أولاد'
+        elseif kind=='name' and gender=='female' then title='أسماء بنات' end
+        if title and validRemoteWord(word) then
+            validRows+=1
+            local key=answerIdentity(word)
+            if key~='' and not remoteSeen[title][key] and remoteAdded[title]<remoteMax then
+                remoteSeen[title][key]=true
+                remoteAdded[title]+=1
+                BANK[title][#BANK[title]+1]=word
+            end
+        end
+        if rows%200==0 then task.wait() end
+    end
+    return validRows
+end
+local function loadRemoteCategories()
+    for i,name in ipairs(remoteFiles) do
+        if not alive then return end
+        local cache='LYNEX_NameAll_Nap_'..name
+        local data=nil
+        if type(readfile)=='function' then
+            local ok,value=pcall(readfile,cache)
+            if ok and type(value)=='string' and #value>=10 and #value<=200000 then data=value end
+        end
+        local parsed=data and ingestRemote(data) or 0
+        if parsed==0 then
+            -- عنوان ثابت؛ لا نرسل فئة اللاعب أو الإجابة أو أي معلومات شخصية.
+            local ok,value=pcall(function() return game:HttpGet('https://raw.githubusercontent.com/zrwqalmslh2003-sudo/nap-dictionary/main/data/'..name) end)
+            if ok and type(value)=='string' then
+                parsed=ingestRemote(value)
+                if parsed>0 and type(writefile)=='function' then pcall(writefile,cache,value) end
+            end
+        end
+        if parsed>0 then remoteDone+=1 end
+        task.wait(.05)
+    end
+end
+task.spawn(function()
+    local ok,err=pcall(loadRemoteCategories)
+    remoteFinished=true
+    if not ok then warn('LYNEX NameAll external dictionary:',err) end
+end)
 local connections={}
 local currentInput=nil
 local status='افتح LYNEX وشغّل قبل اختيار الفئة'
@@ -2180,34 +2278,34 @@ local function make(class,props,parent) local o=Instance.new(class);for k,v in p
 local function corner(o,r) make('UICorner',{CornerRadius=UDim.new(0,r)},o) end
 local gui=make('Frame',{Name='NameAllTabContent',Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Visible=false},mount)
 local panel=make('Frame',{Size=UDim2.fromOffset(352,274),Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=Color3.fromRGB(255,255,255),BorderSizePixel=0,Active=true,Visible=true},gui);corner(panel,16)
-make('UIStroke',{Color=Color3.fromRGB(130,51,62),Thickness=1},panel)
-make('UIGradient',{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(42,13,20)),ColorSequenceKeypoint.new(1,Color3.fromRGB(18,9,13))}),Rotation=115},panel)
+make('UIStroke',{Color=Color3.fromRGB(45,108,190),Thickness=1},panel)
+make('UIGradient',{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(16,40,78)),ColorSequenceKeypoint.new(1,Color3.fromRGB(7,20,42))}),Rotation=115},panel)
 local scale=make('UIScale',{},panel)
 local header=make('Frame',{Size=UDim2.new(1,0,0,54),BackgroundTransparency=1,Active=true},panel)
 local function button(parent,value,x,y,w,h)
-    local b=make('TextButton',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.fromRGB(64,28,35),BorderSizePixel=0,Text=value,TextSize=12,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(255,239,240)},parent);corner(b,9);return b
+    local b=make('TextButton',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.fromRGB(20,50,90),BorderSizePixel=0,Text=value,TextSize=12,Font=Enum.Font.GothamBold,TextColor3=Color3.fromRGB(231,242,255)},parent);corner(b,9);return b
 end
 local function label(parent,text,x,y,w,h,size,color,align)
-    return make('TextLabel',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,Text=text,TextWrapped=true,TextXAlignment=align or Enum.TextXAlignment.Right,TextYAlignment=Enum.TextYAlignment.Center,TextSize=size or 12,TextColor3=color or Color3.fromRGB(247,226,227),Font=Enum.Font.Gotham},parent)
+    return make('TextLabel',{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundTransparency=1,Text=text,TextWrapped=true,TextXAlignment=align or Enum.TextXAlignment.Right,TextYAlignment=Enum.TextYAlignment.Center,TextSize=size or 12,TextColor3=color or Color3.fromRGB(223,237,255),Font=Enum.Font.Gotham},parent)
 end
 local close=button(header,'×',12,11,31,30)
 local minimize=button(header,'—',49,11,31,30)
-local heading=label(header,'سمّ الكل',93,5,245,28,17,Color3.fromRGB(255,247,247));heading.Font=Enum.Font.GothamBold
-local brand=label(header,'LYNEX  •  NAME ALL',93,30,245,14,9,Color3.fromRGB(207,148,151));brand.Font=Enum.Font.GothamBold
-make('Frame',{Position=UDim2.fromOffset(14,55),Size=UDim2.new(1,-28,0,1),BackgroundColor3=Color3.fromRGB(103,45,52),BorderSizePixel=0},panel)
-local card=make('Frame',{Position=UDim2.fromOffset(14,66),Size=UDim2.fromOffset(324,69),BackgroundColor3=Color3.fromRGB(40,21,27),BorderSizePixel=0},panel);corner(card,11)
-make('UIStroke',{Color=Color3.fromRGB(105,46,55),Thickness=1},card)
-local topicLabel=label(card,'الفئة: —',10,5,304,22,13,Color3.fromRGB(255,232,234));topicLabel.Font=Enum.Font.GothamBold
-local statusLabel=label(card,status,10,29,304,33,11,Color3.fromRGB(249,230,231))
+local heading=label(header,'سمّ الكل',93,5,245,28,17,Color3.fromRGB(245,250,255));heading.Font=Enum.Font.GothamBold
+local brand=label(header,'LYNEX  •  NAME ALL',93,30,245,14,9,Color3.fromRGB(140,185,235));brand.Font=Enum.Font.GothamBold
+make('Frame',{Position=UDim2.fromOffset(14,55),Size=UDim2.new(1,-28,0,1),BackgroundColor3=Color3.fromRGB(37,80,136),BorderSizePixel=0},panel)
+local card=make('Frame',{Position=UDim2.fromOffset(14,66),Size=UDim2.fromOffset(324,69),BackgroundColor3=Color3.fromRGB(16,38,71),BorderSizePixel=0},panel);corner(card,11)
+make('UIStroke',{Color=Color3.fromRGB(39,91,159),Thickness=1},card)
+local topicLabel=label(card,'الفئة: —',10,5,304,22,13,Color3.fromRGB(229,242,255));topicLabel.Font=Enum.Font.GothamBold
+local statusLabel=label(card,status,10,29,304,33,11,Color3.fromRGB(219,237,255))
 local toggle=button(panel,'',14,145,324,39);toggle.BackgroundColor3=Color3.new(1,1,1)
-make('UIGradient',{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(155,27,41)),ColorSequenceKeypoint.new(1,Color3.fromRGB(214,54,67))})},toggle)
+make('UIGradient',{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(20,92,184)),ColorSequenceKeypoint.new(1,Color3.fromRGB(34,140,236))})},toggle)
 local toggleCaption=make('TextLabel',{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Text='تشغيل السكربت',TextColor3=Color3.new(1,1,1),TextSize=15,Font=Enum.Font.GothamBold,Active=false,ZIndex=2},toggle)
-local speedTitle=label(panel,'سرعة الكتابة',14,189,324,20,11,Color3.fromRGB(215,176,178));speedTitle.Font=Enum.Font.GothamBold
+local speedTitle=label(panel,'سرعة الكتابة',14,189,324,20,11,Color3.fromRGB(161,201,244));speedTitle.Font=Enum.Font.GothamBold
 local speedButtons={}
 for i,v in ipairs(speeds) do speedButtons[i]=button(panel,v.name,14+(4-i)*82,213,78,31) end
-local info=label(panel,'محاولات: 0 | ظهرت في القائمة: 0',14,248,324,18,10,Color3.fromRGB(188,151,153))
+local info=label(panel,'محاولات: 0 | ظهرت في القائمة: 0',14,248,324,18,10,Color3.fromRGB(143,184,225))
 local function paint()
-    for i,b in ipairs(speedButtons) do b.BackgroundColor3=i==speed and Color3.fromRGB(170,36,51) or Color3.fromRGB(53,29,35) end
+    for i,b in ipairs(speedButtons) do b.BackgroundColor3=i==speed and Color3.fromRGB(24,115,214) or Color3.fromRGB(17,43,78) end
 end
 paint()
 local function stop()
@@ -2234,7 +2332,7 @@ task.spawn(function()
         if not ok then status='تعذر قراءة الفئة' end
         topicLabel.Text='الفئة: '..topicDisplay
         statusLabel.Text=status
-        info.Text='محاولات: '..attemptedCount..' | ظهرت في القائمة: '..acceptedCount
+        info.Text='محاولات: '..attemptedCount..' | في القائمة: '..acceptedCount..' | روابط: '..remoteDone..'/28'
         task.wait(.12)
     end
 end)
@@ -2271,7 +2369,10 @@ task.spawn(function()
                 local k=answerIdentity(candidateWord)
                 if k~='' and not tried[k] and not existing[k] then tried[k]=true;word=candidateWord;break end
             end
-            if not word then status='انتهت الاقتراحات لهذه الفئة';return end
+            if not word then
+                status=not remoteFinished and 'انتهت الحالية؛ قد تصل إضافات من الروابط' or 'انتهت الاقتراحات لهذه الفئة'
+                return
+            end
             local result=typeAndSend(r,word,r.round)
             lastAction=os.clock()
             if result=='stop' then enabled=false;toggleCaption.Text='تشغيل السكربت' end
@@ -2293,8 +2394,8 @@ local nameView=launch(createNameAll)
 local function selectTab(name)
     if proverbView then proverbView.Visible=name=='proverb' end
     if nameView then nameView.Visible=name=='name' end
-    tabProverb.BackgroundColor3=name=='proverb' and Color3.fromRGB(176,39,54) or Color3.fromRGB(65,26,34)
-    tabName.BackgroundColor3=name=='name' and Color3.fromRGB(176,39,54) or Color3.fromRGB(65,26,34)
+    tabProverb.BackgroundColor3=name=='proverb' and Color3.fromRGB(24,112,213) or Color3.fromRGB(17,47,88)
+    tabName.BackgroundColor3=name=='name' and Color3.fromRGB(24,112,213) or Color3.fromRGB(17,47,88)
 end
 bind(tabProverb.MouseButton1Click,function() selectTab('proverb') end)
 bind(tabName.MouseButton1Click,function() selectTab('name') end)
